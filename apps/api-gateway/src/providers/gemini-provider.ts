@@ -43,7 +43,7 @@ export interface AIProvider {
 }
 
 // Gemini finish reasons → OpenAI finish_reason values
-function toOpenAIFinishReason(reason?: string): string {
+export function toOpenAIFinishReason(reason?: string): string {
   switch (reason) {
     case undefined:
     case "STOP":

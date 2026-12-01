@@ -8,7 +8,19 @@ export interface RunOwner {
   apiKeyId?: number;
 }
 
-export class TelemetryCollector {
+// What the router needs from telemetry; tests swap in an in-memory recorder
+export interface RunTracker {
+  readonly runId: string;
+  startStep(model: string, provider: string, request: StepRequest): number;
+  completeStep(stepIndex: number, response: StepResponse): void;
+  failStep(stepIndex: number, error: string): void;
+  completeRun(response: StepResponse): void;
+  failRun(error: string): void;
+}
+
+export type RunTrackerFactory = (input: StepRequest, owner: RunOwner) => RunTracker;
+
+export class TelemetryCollector implements RunTracker {
   private run: Run;
   // serializes writes so an older snapshot never overwrites a newer one
   private saveQueue: Promise<void> = Promise.resolve();
