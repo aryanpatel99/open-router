@@ -4,13 +4,18 @@ import {
   type DeltaHandler,
   GeminiProvider,
 } from "../providers/gemini-provider.ts";
-import type { NormalizedChatRequest } from "@repo/types";
+import type { NormalizedChatRequest, ModelConfigMap } from "@repo/types";
 import { modelProvider } from "@repo/config";
 import { messageTransformer } from "../transform/message-transformer.ts";
 import { RetryHandler, type RetryPolicy, DEFAULT_RETRY_POLICY } from "./retry-handler.ts";
 import { getProviderStrategy } from "./provider-strategy.ts";
 import { decide, RouterAction } from "./decision-engine.ts";
-import { TelemetryCollector, type RunOwner } from "../telemetry/collector.ts";
+import {
+  TelemetryCollector,
+  type RunOwner,
+  type RunTracker,
+  type RunTrackerFactory,
+} from "../telemetry/collector.ts";
 import "dotenv/config";
 
 // cap user-supplied retries so one request can't hammer a provider
@@ -33,14 +38,37 @@ export class StreamInterruptedError extends Error {
   }
 }
 
+// Everything the router talks to. Defaults are the real implementations;
+// tests pass scripted fakes so no network, API key or database is needed.
+export interface RouterDeps {
+  providers?: Map<string, AIProvider>;
+  models?: ModelConfigMap;
+  retryPolicy?: RetryPolicy;
+  createTracker?: RunTrackerFactory;
+  getApiKey?: (providerName: string) => string;
+}
+
+function envApiKey(): string {
+  const key = process.env.GEMINI_API_KEY || "";
+  if (!key) {
+    throw new Error("API Key is missing in environment variables.");
+  }
+  return key;
+}
+
 export class LLMRouter {
   private providers: Map<string, AIProvider>;
+  private models: ModelConfigMap;
   private retryHandler: RetryHandler;
+  private createTracker: RunTrackerFactory;
+  private platformKey: (providerName: string) => string;
 
-  constructor(retryPolicy: RetryPolicy = DEFAULT_RETRY_POLICY) {
-    this.providers = new Map();
-    this.providers.set("google", new GeminiProvider());
-    this.retryHandler = new RetryHandler(retryPolicy);
+  constructor(deps: RouterDeps = {}) {
+    this.providers = deps.providers ?? new Map<string, AIProvider>([["google", new GeminiProvider()]]);
+    this.models = deps.models ?? modelProvider;
+    this.retryHandler = new RetryHandler(deps.retryPolicy ?? DEFAULT_RETRY_POLICY);
+    this.createTracker = deps.createTracker ?? ((input, owner) => new TelemetryCollector(input, owner));
+    this.platformKey = deps.getApiKey ?? envApiKey;
   }
 
   private returnUserError(error: any) {
@@ -57,20 +85,15 @@ export class LLMRouter {
     return retries + 1;
   }
 
-  private getApiKey(byok?: string): string {
-    if (byok) return byok;
-    const key = process.env.GEMINI_API_KEY || "";
-    if (!key) {
-      throw new Error("API Key is missing in environment variables.");
-    }
-    return key;
+  private getApiKey(providerName: string, byok?: string): string {
+    return byok || this.platformKey(providerName);
   }
 
   private async executeWithRetry(
     providerInstance: AIProvider,
     modelName: string,
     normalized: NormalizedChatRequest,
-    collector: TelemetryCollector,
+    collector: RunTracker,
     providerName: string,
     callOptions: CallOptions,
   ): Promise<ProviderResponse> {
@@ -90,7 +113,7 @@ export class LLMRouter {
       let emitted = false;
 
       try {
-        const apiKey = this.getApiKey(normalized.byok);
+        const apiKey = this.getApiKey(providerName, normalized.byok);
         if (normalized.byok) {
           console.log(`[BYOK] Using user-provided API key for ${modelName}`);
         }
@@ -164,7 +187,7 @@ export class LLMRouter {
     owner: RunOwner = {},
     callOptions: CallOptions = {},
   ): Promise<ProviderResponse> {
-    const collector = new TelemetryCollector(
+    const collector = this.createTracker(
       {
         model: normalized.model_slug.join(", "),
         messages: normalized.messages,
@@ -183,7 +206,7 @@ export class LLMRouter {
         const modelName = model.split("/")[1];
         console.log(`\n[Stage 2: Model Selection] Attempting model: ${modelName}`);
 
-        const modelConfig = modelName && modelProvider[modelName];
+        const modelConfig = modelName && this.models[modelName];
 
         if (!modelConfig) {
           console.log(`[Model Fail] ${modelName} is completely missing from config`);

@@ -29,6 +29,27 @@ export function heuristicErrorName(message: string): string {
   return "UnknownError";
 }
 
+// socket-level error codes (Node / undici) → names the buckets understand
+const NETWORK_CODE_MAP = new Map<string, string>([
+  ["ECONNRESET", "ConnectionResetError"],
+  ["ECONNREFUSED", "ConnectionError"],
+  ["EPIPE", "ConnectionResetError"],
+  ["ETIMEDOUT", "TimeoutError"],
+  ["UND_ERR_CONNECT_TIMEOUT", "TimeoutError"],
+  ["UND_ERR_HEADERS_TIMEOUT", "TimeoutError"],
+  ["UND_ERR_SOCKET", "SocketError"],
+  ["ENOTFOUND", "DNSError"],
+  ["EAI_AGAIN", "DNSError"],
+]);
+
+function networkCode(err: any): string | undefined {
+  return err?.cause?.code ?? err?.code;
+}
+
+function isNetworkError(err: any): boolean {
+  return err?.name === "TypeError" && /fetch failed/i.test(err?.message ?? "");
+}
+
 export function classifyErrorUniversal(err: any) {
   let errorName = "UnknownError";
 
@@ -38,14 +59,25 @@ export function classifyErrorUniversal(err: any) {
   if (status && STATUS_ERROR_MAP.has(status)) {
     errorName = STATUS_ERROR_MAP.get(status)!;
   }
-  // -------- Layer 2 : Code / Name --------
-  else if (err?.name) {
+  // -------- Layer 2 : Network failures --------
+  // Node's fetch (used by provider SDKs) throws `TypeError: fetch failed`
+  // with the socket error in `cause`. It is a transient network problem,
+  // not a bug in our code, so it must not land in the TypeError → FIX_DEV path.
+  else if (isNetworkError(err)) {
+    errorName = NETWORK_CODE_MAP.get(networkCode(err) ?? "") ?? "ConnectionError";
+  }
+  // -------- Layer 3 : Code / Name --------
+  // A plain `Error` says nothing; skip it so the message heuristic can run.
+  else if (err?.name && err.name !== "Error") {
     errorName = err.name;
+  }
+  else if (err?.code && NETWORK_CODE_MAP.has(err.code)) {
+    errorName = NETWORK_CODE_MAP.get(err.code)!;
   }
   else if (err?.code) {
     errorName = err.code;
   }
-  // -------- Layer 3 : Message Heuristic --------
+  // -------- Layer 4 : Message Heuristic --------
   else if (err?.message) {
     errorName = heuristicErrorName(err.message);
   }

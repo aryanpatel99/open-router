@@ -3,6 +3,8 @@ export type RetryPolicy = {
   baseDelayMs: number;
   backoff: number;
   maxDelayMs: number;
+  // random extra delay so clients don't retry in lockstep (default 200)
+  jitterMs?: number;
 };
 
 export const DEFAULT_RETRY_POLICY: RetryPolicy = {
@@ -25,7 +27,7 @@ export class RetryHandler {
       Math.pow(this.policy.backoff, attempt);
 
     const capped = Math.min(base, this.policy.maxDelayMs);
-    const jitter = Math.random() * 200;
+    const jitter = Math.random() * (this.policy.jitterMs ?? 200);
 
     return Math.floor(capped + jitter);
   }
