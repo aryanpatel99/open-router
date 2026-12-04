@@ -3,6 +3,7 @@ import { resolveBucket } from "./buckets.ts";
 export const STATUS_ERROR_MAP = new Map<number, string>([
   [400, "BadRequestError"],
   [401, "UnauthorizedError"],
+  [402, "PaymentRequiredError"],
   [403, "ForbiddenError"],
   [404, "NotFoundError"],
   [408, "RequestTimeoutError"],
@@ -61,7 +62,8 @@ export function classifyErrorUniversal(err: any) {
   let errorName = "UnknownError";
 
   // -------- Layer 1 : Status --------
-  const status = err?.status || err?.response?.status;
+  // wrappers (e.g. a provider SDK) often keep the real error in `cause`
+  const status = err?.status || err?.response?.status || err?.cause?.status;
 
   if (status && STATUS_ERROR_MAP.has(status)) {
     errorName = STATUS_ERROR_MAP.get(status)!;
@@ -79,8 +81,8 @@ export function classifyErrorUniversal(err: any) {
   else if (specificName(err)) {
     errorName = specificName(err)!;
   }
-  else if (err?.code && NETWORK_CODE_MAP.has(err.code)) {
-    errorName = NETWORK_CODE_MAP.get(err.code)!;
+  else if (NETWORK_CODE_MAP.has(networkCode(err) ?? "")) {
+    errorName = NETWORK_CODE_MAP.get(networkCode(err)!)!;
   }
   else if (err?.code) {
     errorName = err.code;

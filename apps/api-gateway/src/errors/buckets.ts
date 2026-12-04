@@ -8,6 +8,9 @@ export enum DecisionBucket {
 
 export const FIX_USER_ERRORS = new Set([
   "BadRequestError",
+  // the request is too big for the provider
+  "ContentTooLargeError",
+  "PayloadTooLargeError",
   "ValidationError",
   "ValueError",
   "SyntaxError",
@@ -59,7 +62,9 @@ export const FALLBACK_ERRORS = new Set([
   "InvalidProviderResponseError",
   "EmptyCompletionError",
   // no platform key configured for this provider: try the next one
-  "MissingApiKeyError"
+  "MissingApiKeyError",
+  // our account at that provider is out of credit: try the next provider
+  "PaymentRequiredError"
 ]);
 
 export const STREAM_ERRORS = new Set([

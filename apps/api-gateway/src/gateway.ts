@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import express, {
   type Express,
+  type NextFunction,
   type Request,
   type RequestHandler,
   type Response,
@@ -39,6 +40,8 @@ function parseMaxTokens(data: any): number | undefined {
   return raw;
 }
 
+const BODY_LIMIT = "10mb";
+
 export class ApiGateway {
   readonly app: Express;
   private port: number;
@@ -60,7 +63,8 @@ export class ApiGateway {
   }
 
   private middleware(): void {
-    this.app.use(express.json());
+    // long prompts are normal for an LLM API; express's default is 100kb
+    this.app.use(express.json({ limit: BODY_LIMIT }));
   }
 
   private routes(): void {
@@ -77,6 +81,29 @@ export class ApiGateway {
     this.app.post("/v1/chat/completions", ...this.auth, this.handleChatCompletions);
 
     this.app.post("/chat/completions", ...this.auth, this.handleChatCompletions);
+
+    // body-parser errors (too large, malformed JSON) → OpenAI-style JSON, not HTML
+    this.app.use((error: any, _req: Request, res: Response, next: NextFunction) => {
+      if (res.headersSent) return next(error);
+      if (error?.type === "entity.too.large") {
+        res.status(413).json({
+          error: {
+            message: `Request body is larger than ${BODY_LIMIT}`,
+            type: "invalid_request_error",
+            code: "request_too_large",
+          },
+        });
+        return;
+      }
+      if (error?.type === "entity.parse.failed") {
+        res.status(400).json({
+          error: { message: "Request body is not valid JSON", type: "invalid_request_error", code: "invalid_json" },
+        });
+        return;
+      }
+      console.error("[Unhandled Error]", error);
+      res.status(500).json({ error: "Failed to process request" });
+    });
   }
 
   private normalizeRequest(data: any): NormalizedChatRequest {
@@ -160,9 +187,23 @@ export class ApiGateway {
       return;
     }
 
+    const { errorName, bucket } = classifyErrorUniversal(error);
+
+    // the provider says the prompt is too large for it
+    if (errorName === "ContentTooLargeError" || errorName === "PayloadTooLargeError") {
+      res.status(413).json({
+        error: {
+          message: error?.message || "Request is too large for the provider",
+          type: "invalid_request_error",
+          code: "request_too_large",
+        },
+      });
+      return;
+    }
+
     // the request itself was bad (e.g. invalid BYOK key, malformed input):
     // tell the caller instead of hiding it behind a 500
-    if (classifyErrorUniversal(error).bucket === DecisionBucket.FIX_USER) {
+    if (bucket === DecisionBucket.FIX_USER) {
       res.status(400).json({
         error: {
           message: error?.message || "Invalid request",

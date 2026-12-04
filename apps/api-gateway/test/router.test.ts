@@ -31,6 +31,15 @@ describe("decision engine", () => {
     ["plain 'rate limit' message → retry", new Error("Rate limit reached"), RouterAction.RETRY],
   );
 
+  // regression: 402 and 413 were unmapped (UNKNOWN), and status or network
+  // codes nested in `cause` were ignored
+  cases.push(
+    ["402 (our provider account is out of credit) → next provider", httpError(402), RouterAction.FALLBACK_PROVIDER],
+    ["413 prompt too large → user's fault", httpError(413), RouterAction.FAIL_USER],
+    ["status inside cause → classified by it", new Error("wrapped", { cause: { status: 429 } }), RouterAction.RETRY],
+    ["network code inside cause → retry", new Error("wrapped", { cause: { code: "ECONNRESET" } }), RouterAction.RETRY],
+  );
+
   for (const [name, error, expected] of cases) {
     test(name, () => assert.equal(decide(error, 0, 3), expected));
   }

@@ -391,3 +391,44 @@ describe("credit holds", () => {
     assert.equal(charges.length, 0);
   });
 });
+
+// ─── Request size and error statuses ─────────────────────────
+// regression: a provider 413 became a 500, a body over express's 100kb
+// default got an HTML 413, and malformed JSON got an HTML 400
+describe("request errors", () => {
+  const post = (raw: string) =>
+    fetch(`${baseURL}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-key" },
+      body: raw,
+    });
+
+  test("provider 413 → 413 to the client", async () => {
+    script([{ error: httpError(413, "prompt is too long") }, { error: httpError(413, "prompt is too long") }]);
+    const streamed = await rawStream();
+    assert.equal(streamed.res.status, 413);
+    assert.equal(JSON.parse(streamed.text).error.code, "request_too_large");
+    await assert.rejects(client().chat.completions.create(body({ stream: false }) as any), { status: 413 });
+  });
+
+  test("a 1MB prompt is accepted", async () => {
+    script([{ deltas: ["ok"] }]);
+    const res = await post(JSON.stringify(body({ stream: false, messages: [{ role: "user", content: "x".repeat(1_000_000) }] })));
+    assert.equal(res.status, 200);
+  });
+
+  test("a body over the limit → JSON 413", async () => {
+    script([]);
+    const res = await post(JSON.stringify(body({ messages: [{ role: "user", content: "x".repeat(11 * 1024 * 1024) }] })));
+    assert.equal(res.status, 413);
+    assert.equal((await res.json()).error.code, "request_too_large");
+    assert.equal(alpha.calls.length, 0);
+  });
+
+  test("malformed JSON → JSON 400", async () => {
+    script([]);
+    const res = await post("{ not json");
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error.code, "invalid_json");
+  });
+});
