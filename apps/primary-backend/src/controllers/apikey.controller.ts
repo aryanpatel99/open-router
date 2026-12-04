@@ -46,7 +46,8 @@ export const apiKeyController = {
         create: { clerkUserId, credits: 5000000 }
       });
 
-      const { name, rateLimitRPM = 60, rateLimitTPM = 10000, budgetLimit } = req.body;
+      // TPM is enforced by the gateway; 10k was too low for one long prompt
+      const { name, rateLimitRPM = 60, rateLimitTPM = 1_000_000, budgetLimit } = req.body;
 
       const randomBytes = crypto.randomBytes(24).toString('hex');
       const fullKey = `sk-or-v1-${randomBytes}`;

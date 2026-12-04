@@ -10,7 +10,7 @@ import type { Server } from "http";
 import { llmRouter, type LLMRouter } from "./router/llm-router.ts";
 import type { ProviderResponse } from "./providers/gemini-provider.ts";
 import { apiKeyGate } from "./middleware/apiKeyGate.ts";
-import { keyRateLimit } from "./middleware/keyRateLimit.ts";
+import { keyRateLimiter } from "./middleware/keyRateLimit.ts";
 import { prismaBilling, type Billing } from "./billing/charge.ts";
 import { estimateHoldMicros } from "./billing/hold.ts";
 import { loadSavedUserKeys } from "./router/user-keys.ts";
@@ -25,6 +25,8 @@ export interface GatewayDeps {
   // auth + rate limit middleware; must set req.user / req.apiKey
   auth?: RequestHandler[];
   billing?: Billing;
+  // counts a finished call's tokens toward the key's TPM limit
+  recordTokens?: (apiKeyId: number, tokens: number) => void;
   // the user's saved provider keys, decrypted ({} when none)
   loadUserKeys?: (userId: number) => Promise<Record<string, string>>;
   // worst-case cost reserved before the call
@@ -53,12 +55,14 @@ export class ApiGateway {
   private billing: Billing;
   private estimateHold: NonNullable<GatewayDeps["estimateHold"]>;
   private loadUserKeys: NonNullable<GatewayDeps["loadUserKeys"]>;
+  private recordTokens: NonNullable<GatewayDeps["recordTokens"]>;
 
   constructor(deps: GatewayDeps = {}) {
     this.app = express();
     this.port = Number(process.env.PORT) || 3001;
     this.router = deps.router ?? llmRouter;
-    this.auth = deps.auth ?? [apiKeyGate, keyRateLimit];
+    this.auth = deps.auth ?? [apiKeyGate, keyRateLimiter.middleware];
+    this.recordTokens = deps.recordTokens ?? ((keyId, tokens) => keyRateLimiter.recordTokens(keyId, tokens));
     this.billing = deps.billing ?? prismaBilling;
     this.estimateHold = deps.estimateHold ?? ((n) => estimateHoldMicros(n));
     this.loadUserKeys = deps.loadUserKeys ?? loadSavedUserKeys;
@@ -272,6 +276,7 @@ export class ApiGateway {
       });
 
       actual = normalized.byok || response.userKey ? 0n : response.costMicros;
+      if (req.apiKey) this.recordTokens(req.apiKey.id, response.totalTokens);
 
       res.json({
         id: `chatcmpl-${crypto.randomUUID()}`,
@@ -357,6 +362,7 @@ export class ApiGateway {
       );
 
       actual = normalized.byok || response.userKey ? 0n : response.costMicros;
+      if (req.apiKey) this.recordTokens(req.apiKey.id, response.totalTokens);
       if (abort.signal.aborted) return;
 
       startStream(); // model returned no text at all

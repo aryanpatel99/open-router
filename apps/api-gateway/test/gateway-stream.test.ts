@@ -32,6 +32,7 @@ let holds: { reserved: bigint[]; settled: { hold: bigint; actual: bigint }[] };
 let reserveResult: ReserveResult;
 const HOLD = 100n;
 let savedKeys: Record<string, string> | Error;
+let recorded: { apiKeyId: number; tokens: number }[];
 let trackers: RecordingTracker[];
 let alpha: ScriptedProvider;
 let beta: ScriptedProvider;
@@ -69,6 +70,7 @@ before(async () => {
     router: routerProxy,
     auth: [fakeAuth],
     estimateHold: () => HOLD,
+    recordTokens: (apiKeyId, tokens) => recorded.push({ apiKeyId, tokens }),
     loadUserKeys: async () => {
       if (savedKeys instanceof Error) throw savedKeys;
       return savedKeys;
@@ -96,6 +98,7 @@ beforeEach(() => {
   holds = { reserved: [], settled: [] };
   reserveResult = "ok";
   savedKeys = {};
+  recorded = [];
 });
 
 const client = () => new OpenAI({ baseURL, apiKey: "test-key", maxRetries: 0 });
@@ -473,5 +476,18 @@ describe("saved provider keys", () => {
     assert.equal(res.status, 200);
     assert.equal(alpha.calls[0]!.apiKey, "platform-key-alpha");
     assert.equal(charges.length, 1);
+  });
+});
+
+describe("token rate limit", () => {
+  test("finished calls report their tokens for the key's TPM window", async () => {
+    script([{ deltas: ["ok"] }, { deltas: ["ok"] }, { error: httpError(400) }, { error: httpError(400) }]);
+    await rawStream();
+    await client().chat.completions.create(body({ stream: false }) as any);
+    await rawStream(); // failed call: nothing to record
+    assert.deepEqual(recorded, [
+      { apiKeyId: 9, tokens: 5 },
+      { apiKeyId: 9, tokens: 5 },
+    ]);
   });
 });
