@@ -22,6 +22,13 @@ enforces it.
   retry/fallback. That is why SSE headers are sent lazily.
 - New providers implement `AIProvider` (`generateChat` and `streamChat`) and
   must honour `options.signal` so a client disconnect stops generation.
+- A provider with an OpenAI-compatible API is a row in
+  `OPENAI_COMPATIBLE_PROVIDERS`, not a new class. Its SDK must not retry on
+  its own (`maxRetries: 0`); the router owns retries.
+- Call providers with the route's `provider_model`, never the config key.
+  Every route must be implemented and priced: the "model config" test checks it.
+- A BYOK key goes only to the provider it is scoped to (`extra.byok` is
+  `{ provider: key }`). A BYOK request never uses a platform key.
 
 ### Errors
 - Classify by the most specific signal: HTTP status, then network failure,

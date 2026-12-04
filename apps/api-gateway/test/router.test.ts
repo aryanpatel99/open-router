@@ -178,7 +178,7 @@ describe("router (non-streaming)", () => {
     const alpha = new ScriptedProvider("alpha", [{ deltas: ["ok"] }]);
     const { router } = makeRouter([alpha]);
 
-    await router.callLlm(makeRequest({ byok: "user-own-key" }));
+    await router.callLlm(makeRequest({ byok: { alpha: "user-own-key" } }));
     assert.equal(alpha.calls[0]!.apiKey, "user-own-key");
   });
 });

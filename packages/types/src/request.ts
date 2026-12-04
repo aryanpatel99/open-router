@@ -13,6 +13,8 @@ export interface NormalizedChatRequest {
   messages: ChatMessage[];
 
   temperature: number;
+  // cap on generated tokens; undefined → provider default
+  max_tokens?: number;
   // number of retries per provider; undefined → gateway default
   retry?: number;
 
@@ -22,5 +24,6 @@ export interface NormalizedChatRequest {
   preset: boolean;
   message_transform: boolean;
 
-  byok?: string;
+  // provider name → user's own key for that provider
+  byok?: Record<string, string>;
 }

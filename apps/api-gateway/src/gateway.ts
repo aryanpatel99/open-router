@@ -13,6 +13,7 @@ import { keyRateLimit } from "./middleware/keyRateLimit.ts";
 import { chargeUsage } from "./billing/charge.ts";
 import type { NormalizedChatRequest } from "@repo/types";
 import { classifyErrorUniversal, DecisionBucket } from "./errors/index.ts";
+import { parseByok } from "./router/byok.ts";
 
 // Defaults are the real implementations; tests inject fakes so the
 // HTTP layer runs without a database or a real provider.
@@ -21,6 +22,18 @@ export interface GatewayDeps {
   // auth + rate limit middleware; must set req.user / req.apiKey
   auth?: RequestHandler[];
   charge?: (userId: number, apiKeyId: number, costMicros: bigint) => Promise<void>;
+}
+
+// OpenAI clients send max_tokens (legacy) or max_completion_tokens
+function parseMaxTokens(data: any): number | undefined {
+  const raw = data?.max_completion_tokens ?? data?.max_tokens;
+  if (raw === undefined || raw === null) return undefined;
+  if (!Number.isInteger(raw) || raw < 1) {
+    const err = new Error("max_tokens must be a positive integer");
+    err.name = "ValidationError";
+    throw err;
+  }
+  return raw;
 }
 
 export class ApiGateway {
@@ -70,14 +83,13 @@ export class ApiGateway {
       model_slug: model_slugs,
       messages: data.messages || [],
       temperature: data.temperature ?? 0.7,
+      max_tokens: parseMaxTokens(data),
       retry: typeof data.extra?.retry === "number" ? data.extra.retry : undefined,
       provider: data.extra?.provider ?? "cheap",
       streaming: data.stream ?? false,
       preset: data.extra?.preset ?? false,
       message_transform: data.extra?.message_transform ?? false,
-      byok: typeof data.extra?.byok === "string" && data.extra.byok.trim()
-        ? data.extra.byok.trim()
-        : undefined,
+      byok: parseByok(data.extra?.byok),
     };
   }
 
@@ -135,7 +147,12 @@ export class ApiGateway {
     req: Request,
     res: Response,
   ): Promise<any> => {
-    const normalized = this.normalizeRequest(req.body);
+    let normalized: NormalizedChatRequest;
+    try {
+      normalized = this.normalizeRequest(req.body);
+    } catch (error) {
+      return this.sendError(res, error);
+    }
 
     console.log("[Chat Completions]", {
       apiKeyId: req.apiKey?.id,

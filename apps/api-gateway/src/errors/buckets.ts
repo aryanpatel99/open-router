@@ -43,7 +43,10 @@ export const RETRY_ERRORS = new Set([
   "SocketError",
   "RequestTimeoutError",
   "TimeoutError",
-  "GatewayTimeoutError"
+  "GatewayTimeoutError",
+  // openai SDK network failures (no HTTP status)
+  "APIConnectionError",
+  "APIConnectionTimeoutError"
 ]);
 
 export const FALLBACK_ERRORS = new Set([
@@ -54,7 +57,9 @@ export const FALLBACK_ERRORS = new Set([
   "ModelOverloadedError",
   "ModelUnavailableError",
   "InvalidProviderResponseError",
-  "EmptyCompletionError"
+  "EmptyCompletionError",
+  // no platform key configured for this provider: try the next one
+  "MissingApiKeyError"
 ]);
 
 export const STREAM_ERRORS = new Set([

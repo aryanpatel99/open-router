@@ -17,7 +17,10 @@ export interface ProviderResponse {
 
 export interface ProviderOptions {
   temperature?: number;
+  maxTokens?: number;
   signal?: AbortSignal;
+  // pricing registry slug for this route, e.g. "meta-llama/llama-3.3-70b-instruct"
+  registrySlug?: string;
 }
 
 // called with each text delta while a response streams
@@ -86,6 +89,7 @@ export class GeminiProvider implements AIProvider {
       config: {
         systemInstruction: system,
         temperature: options?.temperature,
+        maxOutputTokens: options?.maxTokens,
         abortSignal: options?.signal,
       },
     };
@@ -93,6 +97,7 @@ export class GeminiProvider implements AIProvider {
 
   private buildResponse(
     modelSlug: string,
+    options: ProviderOptions,
     content: string,
     last: GenerateContentResponse | undefined,
     usageMetadata: GenerateContentResponse["usageMetadata"],
@@ -113,14 +118,13 @@ export class GeminiProvider implements AIProvider {
     const cacheReadTokens = usage.cachedContentTokenCount ?? 0;
 
     const costMicros = costCalculation(
-      modelSlug,
+      options.registrySlug ?? `google/${modelSlug}`,
       {
         promptTokenCount: promptTokens,
         candidatesTokenCount: completionTokens,
         thoughtsTokenCount: thoughtsTokens,
         cacheReadTokenCount: cacheReadTokens,
       },
-      "google/",
     );
 
     return {
@@ -149,6 +153,7 @@ export class GeminiProvider implements AIProvider {
 
     return this.buildResponse(
       modelSlug,
+      options,
       response.text ?? "",
       response,
       response.usageMetadata,
@@ -187,6 +192,6 @@ export class GeminiProvider implements AIProvider {
       }
     }
 
-    return this.buildResponse(modelSlug, content, last, usageMetadata, finishReason);
+    return this.buildResponse(modelSlug, options, content, last, usageMetadata, finishReason);
   }
 }

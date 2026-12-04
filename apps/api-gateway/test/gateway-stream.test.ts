@@ -256,8 +256,8 @@ describe("billing", () => {
 
   test("BYOK calls are never charged", async () => {
     script([{ deltas: ["ok"] }, { deltas: ["ok"] }]);
-    await rawStream({ extra: { byok: "user-key" } });
-    await client().chat.completions.create(body({ stream: false, extra: { byok: "user-key" } }) as any);
+    await rawStream({ extra: { byok: { alpha: "user-key" } } });
+    await client().chat.completions.create(body({ stream: false, extra: { byok: { alpha: "user-key" } } }) as any);
     assert.equal(charges.length, 0);
     assert.equal(alpha.calls[0]!.apiKey, "user-key");
   });
@@ -272,5 +272,29 @@ describe("billing", () => {
 
     await assert.rejects(client().chat.completions.create(body({ stream: false }) as any), { status: 400 });
     assert.equal(charges.length, 0);
+  });
+});
+
+// ─── max_tokens ──────────────────────────────────────────────
+// regression: max_tokens was dropped, so providers reserved their full output
+// limit (OpenRouter then refused low-balance requests with 402)
+describe("max_tokens", () => {
+  test("max_tokens and max_completion_tokens reach the provider", async () => {
+    script([{ deltas: ["ok"] }, { deltas: ["ok"] }, { deltas: ["ok"] }]);
+    await rawStream({ max_tokens: 50 });
+    await client().chat.completions.create(body({ stream: false, max_completion_tokens: 60 }) as any);
+    await client().chat.completions.create(body({ stream: false }) as any);
+    assert.equal(alpha.calls[0]!.options.maxTokens, 50);
+    assert.equal(alpha.calls[1]!.options.maxTokens, 60);
+    assert.equal(alpha.calls[2]!.options.maxTokens, undefined);
+  });
+
+  test("invalid max_tokens → 400, provider never called", async () => {
+    script([]);
+    for (const bad of [0, -5, 1.5, "100"]) {
+      const { res } = await rawStream({ max_tokens: bad });
+      assert.equal(res.status, 400, `max_tokens=${JSON.stringify(bad)}`);
+    }
+    assert.equal(alpha.calls.length, 0);
   });
 });

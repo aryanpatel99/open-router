@@ -50,6 +50,13 @@ function isNetworkError(err: any): boolean {
   return err?.name === "TypeError" && /fetch failed/i.test(err?.message ?? "");
 }
 
+function specificName(err: any): string | undefined {
+  if (err?.name && err.name !== "Error") return err.name;
+  const ctor = err?.constructor?.name;
+  if (ctor && ctor !== "Error" && ctor !== "Object") return ctor;
+  return undefined;
+}
+
 export function classifyErrorUniversal(err: any) {
   let errorName = "UnknownError";
 
@@ -68,8 +75,9 @@ export function classifyErrorUniversal(err: any) {
   }
   // -------- Layer 3 : Code / Name --------
   // A plain `Error` says nothing; skip it so the message heuristic can run.
-  else if (err?.name && err.name !== "Error") {
-    errorName = err.name;
+  // Some SDKs (openai) never set `name`, so fall back to the class name.
+  else if (specificName(err)) {
+    errorName = specificName(err)!;
   }
   else if (err?.code && NETWORK_CODE_MAP.has(err.code)) {
     errorName = NETWORK_CODE_MAP.get(err.code)!;

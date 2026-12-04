@@ -4,7 +4,11 @@ import {
   type DeltaHandler,
   GeminiProvider,
 } from "../providers/gemini-provider.ts";
-import type { NormalizedChatRequest, ModelConfigMap } from "@repo/types";
+import {
+  OpenAICompatibleProvider,
+  OPENAI_COMPATIBLE_PROVIDERS,
+} from "../providers/openai-compatible-provider.ts";
+import type { NormalizedChatRequest, ModelConfigMap, ProviderConfig } from "@repo/types";
 import { modelProvider } from "@repo/config";
 import { messageTransformer } from "../transform/message-transformer.ts";
 import { RetryHandler, type RetryPolicy, DEFAULT_RETRY_POLICY } from "./retry-handler.ts";
@@ -48,12 +52,32 @@ export interface RouterDeps {
   getApiKey?: (providerName: string) => string;
 }
 
-function envApiKey(): string {
-  const key = process.env.GEMINI_API_KEY || "";
-  if (!key) {
-    throw new Error("API Key is missing in environment variables.");
+// provider name → env var holding the platform key
+export const PROVIDER_ENV_KEYS: Record<string, string> = {
+  google: "GEMINI_API_KEY",
+  ...Object.fromEntries(OPENAI_COMPATIBLE_PROVIDERS.map((p) => [p.name, p.envKey])),
+};
+
+export class MissingApiKeyError extends Error {
+  constructor(providerName: string) {
+    super(`No API key configured for provider '${providerName}' (${PROVIDER_ENV_KEYS[providerName] ?? "unknown env var"}).`);
+    this.name = "MissingApiKeyError";
   }
+}
+
+function envApiKey(providerName: string): string {
+  const envVar = PROVIDER_ENV_KEYS[providerName];
+  const key = envVar ? process.env[envVar] : undefined;
+  if (!key) throw new MissingApiKeyError(providerName);
   return key;
+}
+
+export function defaultProviders(): Map<string, AIProvider> {
+  const providers = new Map<string, AIProvider>([["google", new GeminiProvider()]]);
+  for (const config of OPENAI_COMPATIBLE_PROVIDERS) {
+    providers.set(config.name, new OpenAICompatibleProvider(config));
+  }
+  return providers;
 }
 
 export class LLMRouter {
@@ -64,7 +88,7 @@ export class LLMRouter {
   private platformKey: (providerName: string) => string;
 
   constructor(deps: RouterDeps = {}) {
-    this.providers = deps.providers ?? new Map<string, AIProvider>([["google", new GeminiProvider()]]);
+    this.providers = deps.providers ?? defaultProviders();
     this.models = deps.models ?? modelProvider;
     this.retryHandler = new RetryHandler(deps.retryPolicy ?? DEFAULT_RETRY_POLICY);
     this.createTracker = deps.createTracker ?? ((input, owner) => new TelemetryCollector(input, owner));
@@ -85,8 +109,11 @@ export class LLMRouter {
     return retries + 1;
   }
 
-  private getApiKey(providerName: string, byok?: string): string {
-    return byok || this.platformKey(providerName);
+  // BYOK requests use only the user's keys: never a platform key (that would
+  // be unbilled usage) and never another provider's key (that would leak it)
+  private getApiKey(providerName: string, byok?: Record<string, string>): string {
+    if (byok) return byok[providerName]!;
+    return this.platformKey(providerName);
   }
 
   private async executeWithRetry(
@@ -94,13 +121,21 @@ export class LLMRouter {
     modelName: string,
     normalized: NormalizedChatRequest,
     collector: RunTracker,
-    providerName: string,
+    route: ProviderConfig,
     callOptions: CallOptions,
   ): Promise<ProviderResponse> {
     let lastError: any;
+    const providerName = route.provider;
+    // the provider's own id for this model, e.g. groq's "llama-3.3-70b-versatile"
+    const providerModel = route.provider_model;
     const maxAttempts = this.maxAttemptsFor(normalized);
     const { onDelta, signal } = callOptions;
-    const providerOptions = { temperature: normalized.temperature, signal };
+    const providerOptions = {
+      temperature: normalized.temperature,
+      maxTokens: normalized.max_tokens,
+      signal,
+      registrySlug: route.registry_slug,
+    };
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const stepIndex = collector.startStep(modelName, providerName, {
@@ -120,7 +155,7 @@ export class LLMRouter {
 
         const result = onDelta
           ? await providerInstance.streamChat(
-              modelName,
+              providerModel,
               normalized.messages,
               providerOptions,
               apiKey,
@@ -130,7 +165,7 @@ export class LLMRouter {
               },
             )
           : await providerInstance.generateChat(
-              modelName,
+              providerModel,
               normalized.messages,
               providerOptions,
               apiKey,
@@ -201,6 +236,7 @@ export class LLMRouter {
 
     try {
       let missingModels = 0;
+      let attempted = 0;
 
       for (const model of normalized.model_slug) {
         const modelName = model.split("/")[1];
@@ -222,6 +258,11 @@ export class LLMRouter {
         for (const providerMeta of providerList) {
           const providerInstance = this.providers.get(providerMeta.provider);
           if (!providerInstance) continue;
+          if (normalized.byok && !normalized.byok[providerMeta.provider]) {
+            console.log(`[BYOK] No user key for ${providerMeta.provider}, skipping`);
+            continue;
+          }
+          attempted++;
 
           try {
             let messages = normalized.messages;
@@ -235,7 +276,7 @@ export class LLMRouter {
               modelName,
               { ...normalized, messages },
               collector,
-              providerMeta.provider,
+              providerMeta,
               callOptions,
             );
 
@@ -284,6 +325,15 @@ export class LLMRouter {
       if (missingModels === normalized.model_slug.length) {
         const err = new Error("model is not registered");
         err.name = "ModelNotRegisteredError";
+        throw err;
+      }
+
+      if (normalized.byok && attempted === 0) {
+        const err = new Error(
+          `BYOK keys were given for [${Object.keys(normalized.byok).join(", ")}], ` +
+            `but none of the requested models route to those providers.`,
+        );
+        err.name = "ValidationError";
         throw err;
       }
 

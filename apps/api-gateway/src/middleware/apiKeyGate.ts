@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { prisma } from "@repo/db";
 import crypto from "crypto";
+import { parseByok } from "../router/byok.ts";
 
 declare global {
   namespace Express {
@@ -74,8 +75,7 @@ export async function apiKeyGate(
     }
 
     // BYOK calls are paid by the user's own provider key — don't gate on credits
-    const usesByok =
-      typeof req.body?.extra?.byok === "string" && req.body.extra.byok.trim() !== "";
+    const usesByok = parseByok(req.body?.extra?.byok) !== undefined;
 
     if (!usesByok && apiKey.user.credits <= 0n) {
       res.status(402).json({

@@ -1,270 +1,280 @@
 import type { ModelConfigMap } from "@repo/types";
 
+// Generated from packages/config/src/openrouter-registry.json.
+// cost: USD per 1M tokens (used only to rank routes for the "cheap" strategy).
+// metrics: rough routing heuristics, 0..1. Every model also routes through
+// OpenRouter last, as a fallback when the native provider fails or has no key.
+// registry_slug is set when <provider prefix><provider_model> is not the registry id.
 export const modelProvider: ModelConfigMap = {
-  "gpt-4o": {
-    max_tokens: 128000,
+  "gemini-3.8-flash": {
+    max_tokens: 1048576,
     streaming: true,
     providers: [
       {
-        provider: "openai",
-        provider_model: "gpt-4o",
-        cost: { input: 0.005, output: 0.015 },
-        metrics: { latency: 0.9, throughput: 0.85, reliability: 0.98 },
+        provider: "google",
+        provider_model: "gemini-3.8-flash",
+        cost: { input: 0.825, output: 4.125 },
+        metrics: { latency: 0.8, throughput: 0.85, reliability: 0.97 },
         priority: 1,
       },
       {
-        provider: "azure",
-        provider_model: "gpt-4o",
-        cost: { input: 0.006, output: 0.016 },
-        metrics: { latency: 0.85, throughput: 0.9, reliability: 0.99 },
+        provider: "openrouter",
+        provider_model: "google/gemini-3.8-flash",
+        cost: { input: 0.825, output: 4.125 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
         priority: 2,
       },
     ],
   },
 
-  "gpt-4o-mini": {
-    max_tokens: 128000,
+  "gemini-3.5-flash": {
+    max_tokens: 1048576,
     streaming: true,
     providers: [
       {
-        provider: "openai",
-        provider_model: "gpt-4o-mini",
-        cost: { input: 0.00015, output: 0.0006 },
-        metrics: { latency: 0.95, throughput: 0.95, reliability: 0.97 },
+        provider: "google",
+        provider_model: "gemini-3.5-flash",
+        cost: { input: 1.5, output: 9.0 },
+        metrics: { latency: 0.8, throughput: 0.85, reliability: 0.97 },
+        priority: 1,
+      },
+      {
+        provider: "openrouter",
+        provider_model: "google/gemini-3.5-flash",
+        cost: { input: 1.5, output: 9.0 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 2,
+      },
+    ],
+  },
+
+  "gemini-3.5-flash-lite": {
+    max_tokens: 1048576,
+    streaming: true,
+    providers: [
+      {
+        provider: "google",
+        provider_model: "gemini-3.5-flash-lite",
+        cost: { input: 0.3, output: 2.5 },
+        metrics: { latency: 0.8, throughput: 0.85, reliability: 0.97 },
+        priority: 1,
+      },
+      {
+        provider: "openrouter",
+        provider_model: "google/gemini-3.5-flash-lite",
+        cost: { input: 0.3, output: 2.5 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 2,
+      },
+    ],
+  },
+
+  "gemini-3.1-pro-preview": {
+    max_tokens: 1048576,
+    streaming: true,
+    providers: [
+      {
+        provider: "google",
+        provider_model: "gemini-3.1-pro-preview",
+        cost: { input: 2.0, output: 12.0 },
+        metrics: { latency: 0.8, throughput: 0.85, reliability: 0.97 },
+        priority: 1,
+      },
+      {
+        provider: "openrouter",
+        provider_model: "google/gemini-3.1-pro-preview",
+        cost: { input: 2.0, output: 12.0 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 2,
+      },
+    ],
+  },
+
+  "gpt-oss-120b": {
+    max_tokens: 131072,
+    streaming: true,
+    providers: [
+      {
+        provider: "groq",
+        provider_model: "openai/gpt-oss-120b",
+        cost: { input: 0.03, output: 0.187 },
+        metrics: { latency: 0.98, throughput: 0.99, reliability: 0.95 },
+        priority: 1,
+      },
+      {
+        provider: "openrouter",
+        provider_model: "openai/gpt-oss-120b",
+        cost: { input: 0.03, output: 0.187 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 2,
+      },
+    ],
+  },
+
+  "gpt-oss-20b": {
+    max_tokens: 131072,
+    streaming: true,
+    providers: [
+      {
+        provider: "groq",
+        provider_model: "openai/gpt-oss-20b",
+        cost: { input: 0.17, output: 0.36 },
+        metrics: { latency: 0.98, throughput: 0.99, reliability: 0.95 },
+        priority: 1,
+      },
+      {
+        provider: "openrouter",
+        provider_model: "openai/gpt-oss-20b",
+        cost: { input: 0.17, output: 0.36 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 2,
+      },
+    ],
+  },
+
+  "qwen3.8-27b": {
+    max_tokens: 1024000,
+    streaming: true,
+    providers: [
+      {
+        provider: "groq",
+        provider_model: "qwen/qwen3.8-27b",
+        cost: { input: 0.06, output: 1.96 },
+        metrics: { latency: 0.98, throughput: 0.99, reliability: 0.95 },
+        priority: 1,
+      },
+      {
+        provider: "openrouter",
+        provider_model: "qwen/qwen3.8-27b",
+        cost: { input: 0.06, output: 1.96 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 2,
+      },
+    ],
+  },
+
+  "gpt-6.2-sol": {
+    max_tokens: 1050000,
+    streaming: true,
+    providers: [
+      {
+        provider: "openrouter",
+        provider_model: "openai/gpt-6.2-sol",
+        cost: { input: 2.0, output: 10.0 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
         priority: 1,
       },
     ],
   },
 
-  "claude-3.5-sonnet": {
-    max_tokens: 200000,
+  "gpt-6-luna": {
+    max_tokens: 1050000,
     streaming: true,
     providers: [
       {
-        provider: "anthropic",
-        provider_model: "claude-3.5-sonnet",
-        cost: { input: 0.003, output: 0.015 },
-        metrics: { latency: 0.85, throughput: 0.8, reliability: 0.99 },
-      },
-      {
-        provider: "bedrock",
-        provider_model: "anthropic.claude-3.5-sonnet",
-        cost: { input: 0.0032, output: 0.016 },
-        metrics: { latency: 0.8, throughput: 0.85, reliability: 0.99 },
+        provider: "openrouter",
+        provider_model: "openai/gpt-6-luna",
+        cost: { input: 0.1, output: 0.5 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 1,
       },
     ],
   },
 
-  "gemini-2.5-flash": {
+  "claude-sonnet-5.5": {
     max_tokens: 1000000,
     streaming: true,
     providers: [
       {
-        provider: "google",
-        provider_model: "gemini-2.5-flash",
-        cost: { input: 0.0035, output: 0.0105 },
-        metrics: { latency: 0.75, throughput: 0.9, reliability: 0.97 },
+        provider: "openrouter",
+        provider_model: "anthropic/claude-sonnet-5.5",
+        cost: { input: 2.0, output: 10.0 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 1,
       },
     ],
   },
 
-  "gemini-2.5-pro": {
-    max_tokens: 2000000,
-    streaming: true,
-    providers: [
-      {
-        provider: "google",
-        provider_model: "gemini-2.5-pro",
-        cost: { input: 0.007, output: 0.021 },
-        metrics: { latency: 0.8, throughput: 0.85, reliability: 0.99 },
-      },
-    ],
-  },
-
-  "gemini-2.5-flash-lite": {
+  "claude-haiku-5.5": {
     max_tokens: 1000000,
     streaming: true,
     providers: [
       {
-        provider: "google",
-        provider_model: "gemini-2.5-flash-lite",
-        cost: { input: 0.0015, output: 0.0045 },
-        metrics: { latency: 0.95, throughput: 0.95, reliability: 0.96 },
+        provider: "openrouter",
+        provider_model: "anthropic/claude-haiku-5.5",
+        cost: { input: 0.1, output: 0.5 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 1,
       },
     ],
   },
 
-  "gemini-1.5-flash": {
-    max_tokens: 1000000,
+  "grok-4.7": {
+    max_tokens: 500000,
     streaming: true,
     providers: [
       {
-        provider: "google",
-        provider_model: "gemini-1.5-flash",
-        cost: { input: 0.0035, output: 0.0105 },
-        metrics: { latency: 0.8, throughput: 0.85, reliability: 0.95 },
+        provider: "openrouter",
+        provider_model: "x-ai/grok-4.7",
+        cost: { input: 2.0, output: 6.0 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 1,
       },
     ],
   },
 
-  "gemini-1.5-pro": {
-    max_tokens: 2000000,
+  "deepseek-v4-flash": {
+    max_tokens: 1048576,
     streaming: true,
     providers: [
       {
-        provider: "google",
-        provider_model: "gemini-1.5-pro",
-        cost: { input: 0.007, output: 0.021 },
-        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.98 },
+        provider: "openrouter",
+        provider_model: "deepseek/deepseek-v4-flash",
+        cost: { input: 0.09, output: 0.18 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 1,
       },
     ],
   },
 
-  "gemma-2": {
-    max_tokens: 8000,
+  "mistral-medium-3.5": {
+    max_tokens: 262144,
     streaming: true,
     providers: [
       {
-        provider: "google",
-        provider_model: "gemma-2",
-        cost: { input: 0.001, output: 0.001 },
-        metrics: { latency: 0.9, throughput: 0.9, reliability: 0.95 },
+        provider: "openrouter",
+        provider_model: "mistralai/mistral-medium-3-5",
+        cost: { input: 1.5, output: 7.5 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 1,
       },
     ],
   },
 
-  "imagen-3": {
-    max_tokens: 0,
-    streaming: false,
-    providers: [
-      {
-        provider: "google",
-        provider_model: "imagen-3",
-        cost: { input: 0.0, output: 0.03 },
-        metrics: { latency: 0.7, throughput: 0.7, reliability: 0.99 },
-      },
-    ],
-  },
-
-  "imagen-4": {
-    max_tokens: 0,
-    streaming: false,
-    providers: [
-      {
-        provider: "google",
-        provider_model: "imagen-4",
-        cost: { input: 0.0, output: 0.04 },
-        metrics: { latency: 0.7, throughput: 0.7, reliability: 0.95 },
-      },
-    ],
-  },
-
-  "gemini-3.1-pro": {
-    max_tokens: 2000000,
+  "llama-3.3-70b": {
+    max_tokens: 131072,
     streaming: true,
     providers: [
       {
-        provider: "google",
-        provider_model: "gemini-3.1-pro",
-        cost: { input: 0.01, output: 0.03 },
-        metrics: { latency: 0.85, throughput: 0.85, reliability: 0.95 },
+        provider: "openrouter",
+        provider_model: "meta-llama/llama-3.3-70b-instruct",
+        cost: { input: 0.59, output: 0.79 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 1,
       },
     ],
   },
 
-  "gemini-3-flash": {
-    max_tokens: 1000000,
+  "kimi-k3": {
+    max_tokens: 1048576,
     streaming: true,
     providers: [
       {
-        provider: "google",
-        provider_model: "gemini-3-flash",
-        cost: { input: 0.003, output: 0.009 },
-        metrics: { latency: 0.9, throughput: 0.9, reliability: 0.95 },
-      },
-    ],
-  },
-
-  "gemini-3-flash-preview": {
-    max_tokens: 1000000,
-    streaming: true,
-    providers: [
-      {
-        provider: "google",
-        provider_model: "gemini-3-flash-preview",
-        cost: { input: 0.003, output: 0.009 },
-        metrics: { latency: 0.9, throughput: 0.9, reliability: 0.9 },
-      },
-    ],
-  },
-
-  "gemini-2.5-computer-use": {
-    max_tokens: 1000000,
-    streaming: true,
-    providers: [
-      {
-        provider: "google",
-        provider_model: "gemini-2.5-computer-use",
-        cost: { input: 0.005, output: 0.015 },
-        metrics: { latency: 0.8, throughput: 0.8, reliability: 0.95 },
-      },
-    ],
-  },
-
-  "gemini-robotics-er-1.5": {
-    max_tokens: 1000000,
-    streaming: true,
-    providers: [
-      {
-        provider: "google",
-        provider_model: "gemini-robotics-er-1.5",
-        cost: { input: 0.01, output: 0.03 },
-        metrics: { latency: 0.7, throughput: 0.7, reliability: 0.95 },
-      },
-    ],
-  },
-
-  "grok-2": {
-    max_tokens: 128000,
-    streaming: true,
-    providers: [
-      {
-        provider: "xai",
-        provider_model: "grok-2",
-        cost: { input: 0.005, output: 0.015 },
-        metrics: { latency: 0.8, throughput: 0.85, reliability: 0.95 },
-      },
-    ],
-  },
-
-  "llama-3-70b": {
-    max_tokens: 8000,
-    streaming: true,
-    providers: [
-      {
-        provider: "groq",
-        provider_model: "llama3-70b",
-        cost: { input: 0.0008, output: 0.0008 },
-        metrics: { latency: 0.98, throughput: 0.99, reliability: 0.95 },
-      },
-      {
-        provider: "together",
-        provider_model: "llama-3-70b",
-        cost: { input: 0.0009, output: 0.0009 },
-        metrics: { latency: 0.85, throughput: 0.9, reliability: 0.94 },
-      },
-    ],
-  },
-
-  "mixtral-8x7b": {
-    max_tokens: 32000,
-    streaming: true,
-    providers: [
-      {
-        provider: "mistral",
-        provider_model: "mixtral-8x7b",
-        cost: { input: 0.0007, output: 0.0007 },
-        metrics: { latency: 0.9, throughput: 0.92, reliability: 0.95 },
+        provider: "openrouter",
+        provider_model: "moonshotai/kimi-k3",
+        cost: { input: 0.192, output: 16.0 },
+        metrics: { latency: 0.75, throughput: 0.8, reliability: 0.97 },
+        priority: 1,
       },
     ],
   },
