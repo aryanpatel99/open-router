@@ -1,0 +1,39 @@
+---
+title: Supported Models
+description: Models the gateway routes today, and through which providers.
+---
+
+Request a model as `<vendor>/<name>` (for example `openai/gpt-oss-120b`);
+the gateway looks up the part after the slash. Providers are tried in
+the order set by the [routing strategy](/docs/provider-selection), and
+OpenRouter is always the last fallback.
+
+| Model | Providers |
+|---|---|
+| `gemini-3.8-flash` | google, openrouter |
+| `gemini-3.5-flash` | google, openrouter |
+| `gemini-3.5-flash-lite` | google, openrouter |
+| `gemini-3.1-pro-preview` | google, openrouter |
+| `gpt-oss-120b` | groq, openrouter |
+| `gpt-oss-20b` | groq, openrouter |
+| `qwen3.8-27b` | groq, openrouter |
+| `gpt-6.2-sol` | openrouter |
+| `gpt-6-luna` | openrouter |
+| `claude-sonnet-5.5` | openrouter |
+| `claude-haiku-5.5` | openrouter |
+| `grok-4.7` | openrouter |
+| `deepseek-v4-flash` | openrouter |
+| `mistral-medium-3.5` | openrouter |
+| `llama-3.3-70b` | openrouter |
+| `kimi-k3` | openrouter |
+
+Gemini, Groq and OpenRouter routes are checked live with
+`npm run smoke` in `apps/api-gateway`. OpenAI, Mistral, xAI, Together and
+DeepSeek are supported by the gateway; add their keys and a native route
+in `packages/config/src/model-provider.ts` to use them directly.
+
+## Pricing
+
+Costs come from a registry of 468 models sourced from OpenRouter's
+public model list (`packages/config/src/openrouter-registry.json`). It is
+refreshed by hand.
