@@ -1,0 +1,30 @@
+apps/docs/content/docs/api/error-codes.mdx
+  s_c1567499e92ded::t_8a20c6e6dd48e3 21-24,33-36,39,43,45
+apps/docs/content/docs/models/supported-models.mdx
+  s_c1567499e92ded::t_b2c8bd22e78ec8 1-39
+apps/docs/content/docs/api/request-schema.mdx
+  s_c1567499e92ded::t_8a20c6e6dd48e3 35-37,54-58
+apps/docs/content/docs/models/provider-selection.mdx
+  s_c1567499e92ded::t_8a20c6e6dd48e3 29-38
+  s_c1567499e92ded::t_b2c8bd22e78ec8 6-8,12
+apps/docs/content/docs/features/byok.mdx
+  s_c1567499e92ded::t_8a20c6e6dd48e3 6-8,10,12,14-18,20,22,24-33,36-58
+apps/docs/content/docs/models/meta.json
+  s_c1567499e92ded::t_b2c8bd22e78ec8 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6525ec5575788aef6f04602fb3c65fe8a62c6982",
+  "prompts": {},
+  "sessions": {
+    "s_c1567499e92ded": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80999389-d674-4e36-b3d1-8915ae474267",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aryan Patel <aryanpatel6215@gmail.com>"
+    }
+  }
+}
