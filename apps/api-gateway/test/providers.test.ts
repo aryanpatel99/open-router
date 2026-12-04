@@ -340,6 +340,24 @@ describe("router (multi-provider)", () => {
     assert.equal(openai.calls[0]!.apiKey, "env-openai-key");
   });
 
+  test("saved user key is used for its provider, platform key elsewhere", async () => {
+    const alpha = new ScriptedProvider("alpha", [{ error: Object.assign(new Error("down"), { status: 503 }) }]);
+    const beta = new ScriptedProvider("beta", [{ deltas: ["ok"] }]);
+    const res = await router([alpha, beta], (p) => `platform-${p}`).callLlm(
+      request({ user_keys: { alpha: "saved-alpha" } }),
+    );
+    assert.equal(alpha.calls[0]!.apiKey, "saved-alpha");
+    // unlike extra.byok, saved keys don't block providers without one
+    assert.equal(beta.calls[0]!.apiKey, "platform-beta");
+    assert.equal(res.userKey, false);
+  });
+
+  test("response says when the user's own key served it", async () => {
+    const alpha = new ScriptedProvider("alpha", [{ deltas: ["ok"] }]);
+    const res = await router([alpha], () => "platform").callLlm(request({ user_keys: { alpha: "saved" } }));
+    assert.equal(res.userKey, true);
+  });
+
   // a user's key must never reach a provider that did not issue it
   test("BYOK key is only sent to its own provider", async () => {
     const alpha = new ScriptedProvider("alpha", []);

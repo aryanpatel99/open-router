@@ -121,10 +121,13 @@ export class LLMRouter {
   }
 
   // BYOK requests use only the user's keys: never a platform key (that would
-  // be unbilled usage) and never another provider's key (that would leak it)
-  private getApiKey(providerName: string, byok?: Record<string, string>): string {
-    if (byok) return byok[providerName]!;
-    return this.platformKey(providerName);
+  // be unbilled usage) and never another provider's key (that would leak it).
+  // Otherwise a saved user key for this provider wins over the platform key.
+  private getApiKey(providerName: string, normalized: NormalizedChatRequest): { apiKey: string; userKey: boolean } {
+    if (normalized.byok) return { apiKey: normalized.byok[providerName]!, userKey: true };
+    const saved = normalized.user_keys?.[providerName];
+    if (saved) return { apiKey: saved, userKey: true };
+    return { apiKey: this.platformKey(providerName), userKey: false };
   }
 
   private async executeWithRetry(
@@ -159,9 +162,9 @@ export class LLMRouter {
       let emitted = false;
 
       try {
-        const apiKey = this.getApiKey(providerName, normalized.byok);
-        if (normalized.byok) {
-          console.log(`[BYOK] Using user-provided API key for ${modelName}`);
+        const { apiKey, userKey } = this.getApiKey(providerName, normalized);
+        if (userKey) {
+          console.log(`[BYOK] Using the user's own ${providerName} key for ${modelName}`);
         }
 
         const result = onDelta
@@ -195,7 +198,7 @@ export class LLMRouter {
           finishReason: result.finishReason,
         });
 
-        return result;
+        return { ...result, userKey };
       } catch (error) {
         lastError = error;
         collector.failStep(stepIndex, (error as Error).message || String(error));

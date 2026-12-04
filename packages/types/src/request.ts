@@ -26,4 +26,7 @@ export interface NormalizedChatRequest {
 
   // provider name → user's own key for that provider
   byok?: Record<string, string>;
+  // the user's saved provider keys (decrypted); used where present, platform
+  // keys elsewhere. Unlike `byok`, this never blocks other providers.
+  user_keys?: Record<string, string>;
 }

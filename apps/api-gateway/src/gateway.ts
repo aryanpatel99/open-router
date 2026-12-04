@@ -13,6 +13,7 @@ import { apiKeyGate } from "./middleware/apiKeyGate.ts";
 import { keyRateLimit } from "./middleware/keyRateLimit.ts";
 import { prismaBilling, type Billing } from "./billing/charge.ts";
 import { estimateHoldMicros } from "./billing/hold.ts";
+import { loadSavedUserKeys } from "./router/user-keys.ts";
 import type { NormalizedChatRequest } from "@repo/types";
 import { classifyErrorUniversal, DecisionBucket } from "./errors/index.ts";
 import { parseByok } from "./router/byok.ts";
@@ -24,6 +25,8 @@ export interface GatewayDeps {
   // auth + rate limit middleware; must set req.user / req.apiKey
   auth?: RequestHandler[];
   billing?: Billing;
+  // the user's saved provider keys, decrypted ({} when none)
+  loadUserKeys?: (userId: number) => Promise<Record<string, string>>;
   // worst-case cost reserved before the call
   estimateHold?: (normalized: NormalizedChatRequest) => bigint;
 }
@@ -49,6 +52,7 @@ export class ApiGateway {
   private auth: RequestHandler[];
   private billing: Billing;
   private estimateHold: NonNullable<GatewayDeps["estimateHold"]>;
+  private loadUserKeys: NonNullable<GatewayDeps["loadUserKeys"]>;
 
   constructor(deps: GatewayDeps = {}) {
     this.app = express();
@@ -57,6 +61,7 @@ export class ApiGateway {
     this.auth = deps.auth ?? [apiKeyGate, keyRateLimit];
     this.billing = deps.billing ?? prismaBilling;
     this.estimateHold = deps.estimateHold ?? ((n) => estimateHoldMicros(n));
+    this.loadUserKeys = deps.loadUserKeys ?? loadSavedUserKeys;
 
     this.middleware();
     this.routes();
@@ -235,6 +240,17 @@ export class ApiGateway {
       stream: normalized.streaming,
     });
 
+    // saved provider keys apply unless the request brings its own (extra.byok)
+    if (!normalized.byok && req.user) {
+      try {
+        const keys = await this.loadUserKeys(req.user.id);
+        if (Object.keys(keys).length) normalized.user_keys = keys;
+      } catch (error) {
+        // fall back to platform keys rather than failing the request
+        console.error("[BYOK] could not load saved keys", error);
+      }
+    }
+
     let hold: bigint | null;
     try {
       hold = await this.reserve(req, res, normalized);
@@ -255,7 +271,7 @@ export class ApiGateway {
         apiKeyId: req.apiKey?.id,
       });
 
-      actual = normalized.byok ? 0n : response.costMicros;
+      actual = normalized.byok || response.userKey ? 0n : response.costMicros;
 
       res.json({
         id: `chatcmpl-${crypto.randomUUID()}`,
@@ -340,7 +356,7 @@ export class ApiGateway {
         },
       );
 
-      actual = normalized.byok ? 0n : response.costMicros;
+      actual = normalized.byok || response.userKey ? 0n : response.costMicros;
       if (abort.signal.aborted) return;
 
       startStream(); // model returned no text at all

@@ -31,6 +31,7 @@ let charges: Charge[];
 let holds: { reserved: bigint[]; settled: { hold: bigint; actual: bigint }[] };
 let reserveResult: ReserveResult;
 const HOLD = 100n;
+let savedKeys: Record<string, string> | Error;
 let trackers: RecordingTracker[];
 let alpha: ScriptedProvider;
 let beta: ScriptedProvider;
@@ -68,6 +69,10 @@ before(async () => {
     router: routerProxy,
     auth: [fakeAuth],
     estimateHold: () => HOLD,
+    loadUserKeys: async () => {
+      if (savedKeys instanceof Error) throw savedKeys;
+      return savedKeys;
+    },
     billing: {
       reserve: async (_userId, _apiKeyId, hold) => {
         if (reserveResult === "ok") holds.reserved.push(hold);
@@ -90,6 +95,7 @@ beforeEach(() => {
   charges = [];
   holds = { reserved: [], settled: [] };
   reserveResult = "ok";
+  savedKeys = {};
 });
 
 const client = () => new OpenAI({ baseURL, apiKey: "test-key", maxRetries: 0 });
@@ -430,5 +436,42 @@ describe("request errors", () => {
     const res = await post("{ not json");
     assert.equal(res.status, 400);
     assert.equal((await res.json()).error.code, "invalid_json");
+  });
+});
+
+// ─── Saved BYOK keys ─────────────────────────────────────────
+describe("saved provider keys", () => {
+  test("a saved key for the serving provider is used and not charged", async () => {
+    script([{ deltas: ["ok"] }]);
+    savedKeys = { alpha: "saved-alpha-key" };
+    const { res } = await rawStream();
+    assert.equal(res.status, 200);
+    assert.equal(alpha.calls[0]!.apiKey, "saved-alpha-key");
+    assert.equal(charges.length, 0);
+    assert.deepEqual(holds.settled, [{ hold: HOLD, actual: 0n }]);
+  });
+
+  test("providers without a saved key use the platform key and are charged", async () => {
+    script([{ deltas: ["ok"] }]);
+    savedKeys = { beta: "saved-beta-key" };
+    await client().chat.completions.create(body({ stream: false }) as any);
+    assert.equal(alpha.calls[0]!.apiKey, "platform-key-alpha");
+    assert.deepEqual(charges, [{ userId: 7, apiKeyId: 9, costMicros: 42n }]);
+  });
+
+  test("extra.byok wins over saved keys", async () => {
+    script([{ deltas: ["ok"] }]);
+    savedKeys = { alpha: "saved-alpha-key" };
+    await rawStream({ extra: { byok: { alpha: "request-key" } } });
+    assert.equal(alpha.calls[0]!.apiKey, "request-key");
+  });
+
+  test("if saved keys can't be loaded, the request still runs on platform keys", async () => {
+    script([{ deltas: ["ok"] }]);
+    savedKeys = new Error("db down");
+    const { res } = await rawStream();
+    assert.equal(res.status, 200);
+    assert.equal(alpha.calls[0]!.apiKey, "platform-key-alpha");
+    assert.equal(charges.length, 1);
   });
 });

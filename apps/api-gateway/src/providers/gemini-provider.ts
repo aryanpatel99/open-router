@@ -13,6 +13,8 @@ export interface ProviderResponse {
   costMicros: bigint;
   finishReason: string;
   modelVersion: string;
+  // set by the router: the call ran on the user's own provider key
+  userKey?: boolean;
 }
 
 export interface ProviderOptions {
