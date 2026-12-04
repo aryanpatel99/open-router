@@ -7,7 +7,7 @@
     "build": "echo \"Nothing to build for primary-backend (run via tsx)\"",
     "start": "tsx src/app.ts",
     "test": "tsx --test test/*.test.ts",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit && tsc -p tsconfig.test.json"
   },
   "keywords": [],
   "author": "",

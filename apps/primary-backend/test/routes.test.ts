@@ -17,12 +17,18 @@ function fakeDb() {
   const users: any[] = [];
   const providers: any[] = [];
   const keys: any[] = [];
+  const runs: any[] = [];
   let seq = 1;
   const match = (row: any, where: any = {}) => Object.entries(where).every(([k, v]) => row[k] === v);
 
   return {
     users,
     keys,
+    runs,
+    telemetryRun: {
+      findMany: async ({ where }: any) =>
+        runs.filter((r) => r.userId === where.userId && r.startedAt >= where.startedAt.gte),
+    },
     user: {
       upsert: async ({ where, create }: any) => {
         let u = users.find((x) => x.clerkUserId === where.clerkUserId);
@@ -227,5 +233,74 @@ describe("byokeys", () => {
     const res = await call("POST", "/byokeys", { user: "user_a", body: { provider: "groq", key: "gsk_12345678" } });
     assert.equal(res.status, 503);
     assert.equal(db.keys.length, 0);
+  });
+});
+
+// ─── Usage ───────────────────────────────────────────────────
+describe("usage", () => {
+  const run = (userId: number, o: Record<string, unknown> = {}) => ({
+    id: crypto.randomUUID(),
+    status: "success",
+    model: "google/gemini-3.5-flash",
+    provider: "google",
+    startedAt: new Date(),
+    duration: 900,
+    promptTokens: 10,
+    completionTokens: 5,
+    totalTokens: 20,
+    thoughtsTokens: 5,
+    cacheReadTokens: 0,
+    costMicros: 100n,
+    error: null,
+    userId,
+    ...o,
+  });
+
+  test("needs a session", async () => {
+    assert.equal((await call("GET", "/usage")).status, 401);
+  });
+
+  test("summarises only the caller's runs in the window", async () => {
+    await call("GET", "/me", { user: "user_a" });
+    await call("GET", "/me", { user: "user_b" });
+    const [a, b] = db.users;
+    db.runs.push(
+      run(a.id),
+      run(a.id, { model: "groq/gpt-oss-120b", provider: "groq", costMicros: 7n, totalTokens: 3 }),
+      run(a.id, { status: "error", costMicros: null, totalTokens: null, error: "boom" }),
+      run(a.id, { startedAt: new Date(Date.now() - 40 * 86_400_000) }), // outside 30 days
+      run(b.id, { costMicros: 999_999n }), // someone else
+    );
+
+    const res = await call("GET", "/usage", { user: "user_a" });
+    assert.equal(res.status, 200);
+    const u = res.body;
+    assert.equal(u.days, 30);
+    assert.equal(u.credits, "5000000");
+    assert.equal(u.totals.requests, 3);
+    assert.equal(u.totals.succeeded, 2);
+    assert.equal(u.totals.failed, 1);
+    assert.equal(u.totals.totalTokens, 23);
+    assert.equal(u.totals.reasoningTokens, 15);
+    assert.equal(u.totals.costMicros, "107");
+    assert.equal(u.daily.length, 30);
+    assert.equal(u.daily.at(-1).requests, 3);
+    assert.deepEqual(
+      u.byModel.map((m: any) => [m.model, m.requests, m.costMicros]),
+      [
+        ["google/gemini-3.5-flash", 2, "100"],
+        ["groq/gpt-oss-120b", 1, "7"],
+      ],
+    );
+    assert.equal(u.recent.length, 3);
+    assert.doesNotMatch(res.text, /999999/);
+  });
+
+  test("validates days", async () => {
+    for (const days of ["0", "91", "abc", "1.5"]) {
+      assert.equal((await call("GET", `/usage?days=${days}`, { user: "user_a" })).status, 400, days);
+    }
+    const week = await call("GET", "/usage?days=7", { user: "user_a" });
+    assert.equal(week.body.daily.length, 7);
   });
 });

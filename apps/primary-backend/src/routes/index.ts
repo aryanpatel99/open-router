@@ -4,6 +4,7 @@ import {
   apiKeyController,
   createByoKeyController,
   webhookController,
+  createUsageController,
 } from "../controllers/index.ts";
 import { requireAdmin, requireAuth } from "../middleware/require-auth.ts";
 import { defaultDeps, type BackendDeps } from "../deps.ts";
@@ -16,9 +17,11 @@ export function createRouter(deps: BackendDeps = defaultDeps()) {
   const admin = requireAdmin(deps.adminSecret);
   const users = createUserController(deps);
   const byoKeys = createByoKeyController(deps);
+  const usage = createUsageController(deps);
 
   // Signed-in user
   router.get("/me", auth, users.me);
+  router.get("/usage", auth, usage.get);
 
   // Admin only (Authorization: Bearer <ADMIN_SECRET>)
   router.put("/admin/users/:clerkUserId/credits", admin, users.setCredits);
