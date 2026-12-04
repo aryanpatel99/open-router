@@ -1,0 +1,28 @@
+apps/api-gateway/src/providers/gemini-provider.ts
+  s_c1567499e92ded::t_698b40dcf64632 2,120-124,126
+packages/utils/src/index.ts
+  s_c1567499e92ded::t_698b40dcf64632 14
+apps/api-gateway/test/providers.test.ts
+  s_c1567499e92ded::t_26e00c70853237 11,130-163
+  s_c1567499e92ded::t_8dfb97c21949e1 164
+packages/utils/src/cost-calculator.ts
+  s_c1567499e92ded::t_698b40dcf64632 26-30
+apps/api-gateway/src/providers/openai-compatible-provider.ts
+  s_c1567499e92ded::t_698b40dcf64632 3,68-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c6c9e0a5493062ccea84b600c9e7562b949e6cb",
+  "prompts": {},
+  "sessions": {
+    "s_c1567499e92ded": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80999389-d674-4e36-b3d1-8915ae474267",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aryan Patel <aryanpatel6215@gmail.com>"
+    }
+  }
+}
