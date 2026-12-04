@@ -1,5 +1,5 @@
 import { GoogleGenAI, type GenerateContentResponse } from "@google/genai";
-import { costCalculation } from "@repo/utils";
+import { costCalculation, pricedSlug } from "@repo/utils";
 import type { ChatMessage } from "@repo/types";
 
 // ─── Structured response all providers must return ────────────
@@ -117,8 +117,13 @@ export class GeminiProvider implements AIProvider {
     const thoughtsTokens = usage.thoughtsTokenCount ?? 0;
     const cacheReadTokens = usage.cachedContentTokenCount ?? 0;
 
+    // Google sometimes serves a newer model than asked for (3.5-flash →
+    // 3.6-flash); bill what was actually served when it is priced
+    const served = last?.modelVersion;
+    const requestedSlug = options.registrySlug ?? `google/${modelSlug}`;
+    const billedSlug = pricedSlug([served && served !== modelSlug ? `google/${served}` : undefined, requestedSlug]);
     const costMicros = costCalculation(
-      options.registrySlug ?? `google/${modelSlug}`,
+      billedSlug ?? requestedSlug,
       {
         promptTokenCount: promptTokens,
         candidatesTokenCount: completionTokens,

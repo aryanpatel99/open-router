@@ -11,6 +11,7 @@ export {
 
 export {
   costCalculation,
+  pricedSlug,
   type UsageMetadata,
 } from "./cost-calculator.ts";
 

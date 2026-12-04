@@ -1,6 +1,6 @@
 import OpenAI from "openai";
 import type { ChatMessage } from "@repo/types";
-import { costCalculation } from "@repo/utils";
+import { costCalculation, pricedSlug } from "@repo/utils";
 import type {
   AIProvider,
   DeltaHandler,
@@ -65,8 +65,12 @@ export class OpenAICompatibleProvider implements AIProvider {
     const completionTokens = Math.max((usage?.completion_tokens ?? 0) - reasoningTokens, 0);
     const cacheReadTokens = usage?.prompt_tokens_details?.cached_tokens ?? 0;
 
-    const registrySlug = options.registrySlug ?? `${this.config.registryPrefix}${modelSlug}`;
-    const costMicros = costCalculation(registrySlug, {
+    // bill the model that was actually served when it differs and is priced
+    // (dated ids like "gpt-4o-mini-2024-07-18" aren't, so they keep the requested price)
+    const requestedSlug = options.registrySlug ?? `${this.config.registryPrefix}${modelSlug}`;
+    const servedSlug =
+      modelVersion && modelVersion !== modelSlug ? `${this.config.registryPrefix}${modelVersion}` : undefined;
+    const costMicros = costCalculation(pricedSlug([servedSlug, requestedSlug]) ?? requestedSlug, {
       promptTokenCount: promptTokens,
       candidatesTokenCount: completionTokens,
       thoughtsTokenCount: reasoningTokens,

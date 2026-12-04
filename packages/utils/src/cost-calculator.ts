@@ -23,6 +23,11 @@ export interface UsageMetadata {
  * @param providerPrefix - Optional prefix (e.g. "google/") to prepend
  * @returns Total cost in micros (bigint, rounded up), or 0n if model not found
  */
+// First slug that has pricing, e.g. [served model, requested model]
+export function pricedSlug(candidates: (string | undefined)[]): string | undefined {
+  return candidates.find((slug): slug is string => !!slug && slug in modelRegistry);
+}
+
 export function costCalculation(
   modelSlug: string,
   usage: UsageMetadata,

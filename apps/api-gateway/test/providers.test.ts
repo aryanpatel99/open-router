@@ -8,6 +8,7 @@ import {
   OPENAI_COMPATIBLE_PROVIDERS,
 } from "../src/providers/openai-compatible-provider.ts";
 import { LLMRouter, MissingApiKeyError, defaultProviders } from "../src/router/llm-router.ts";
+import { GeminiProvider } from "../src/providers/gemini-provider.ts";
 import { decide, RouterAction } from "../src/router/decision-engine.ts";
 import { classifyErrorUniversal, DecisionBucket } from "../src/errors/index.ts";
 import { parseByok } from "../src/router/byok.ts";
@@ -124,6 +125,41 @@ describe("OpenAI-compatible provider", () => {
     });
     assert.ok(expected > 0n);
     assert.equal(res.costMicros, expected);
+  });
+
+  // regression: when the provider served a different (priced) model, we
+  // billed the requested model's price
+  test("bills the served model when it differs and is priced", async () => {
+    const usage = { prompt_tokens: 1000, completion_tokens: 1000, total_tokens: 2000 };
+    const { fetch } = fakeFetch(() =>
+      json({
+        id: "c1",
+        object: "chat.completion",
+        created: 1,
+        model: "gpt-oss-120b",
+        choices: [{ index: 0, message: { role: "assistant", content: "x" }, finish_reason: "stop" }],
+        usage,
+      }),
+    );
+    const res = await provider(fetch).generateChat("gpt-oss-20b", messages, {}, "k");
+    const tokens = { promptTokenCount: 1000, candidatesTokenCount: 1000 };
+    const served = costCalculation("openai/gpt-oss-120b", tokens);
+    assert.notEqual(served, costCalculation("openai/gpt-oss-20b", tokens));
+    assert.equal(res.costMicros, served);
+  });
+
+  test("Gemini: bills the served model when Google swaps it", () => {
+    const gemini = new GeminiProvider() as any;
+    const usage = { promptTokenCount: 1000, candidatesTokenCount: 1000, totalTokenCount: 2000 };
+    const res = gemini.buildResponse("gemini-3.5-flash", {}, "x", { modelVersion: "gemini-3.5-flash-lite" }, usage, "STOP");
+    const tokens = { promptTokenCount: 1000, candidatesTokenCount: 1000 };
+    const served = costCalculation("google/gemini-3.5-flash-lite", tokens);
+    assert.notEqual(served, costCalculation("google/gemini-3.5-flash", tokens));
+    assert.equal(res.costMicros, served);
+
+    // an unpriced served id keeps the requested model's price
+    const unknown = gemini.buildResponse("gemini-3.5-flash", {}, "x", { modelVersion: "gemini-9-secret" }, usage, "STOP");
+    assert.equal(unknown.costMicros, costCalculation("google/gemini-3.5-flash", tokens));
   });
 
   test("streamed: forwards deltas in order and reads usage from the final chunk", async () => {
