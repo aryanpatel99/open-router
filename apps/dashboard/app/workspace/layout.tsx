@@ -11,7 +11,7 @@ import { UserButton } from "@clerk/nextjs";
 const mainNavItems = [
   { title: "API Keys", icon: KeyRound, href: "/workspace/api-keys" },
   { title: "Guardrails", icon: ShieldCheck, href: "#" },
-  { title: "BYOK", icon: BoxSelect, href: "#" },
+  { title: "BYOK", icon: BoxSelect, href: "/workspace/byok" },
   { title: "Routing", icon: Route, href: "#" },
   { title: "Presets", icon: Star, href: "#" },
   { title: "Plugins", icon: LayoutGrid, href: "#" },
@@ -20,7 +20,7 @@ const mainNavItems = [
 ];
 
 const accountItems = [
-  { title: "Activity", icon: Activity, href: "#" },
+  { title: "Activity", icon: Activity, href: "/workspace/activity" },
   { title: "Logs", icon: FileText, href: "#" },
   { title: "Credits", icon: CreditCard, href: "/workspace/credits" },
   { title: "Management Keys", icon: KeyRound, href: "#" },
