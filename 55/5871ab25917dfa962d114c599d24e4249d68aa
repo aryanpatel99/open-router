@@ -1,0 +1,48 @@
+apps/primary-backend/src/controllers/user.controller.ts
+  s_c1567499e92ded::t_ba07cb1ad27602 1,3-21,23-47,49-51
+apps/primary-backend/src/controllers/index.ts
+  s_c1567499e92ded::t_b42d9f5df3d9e9 2,4
+apps/primary-backend/src/routes/index.ts
+  s_c1567499e92ded::t_b42d9f5df3d9e9 2-6,8-9,11-13,15-18,20-21,23-24,26-31,33-42
+apps/primary-backend/src/app.ts
+  s_c1567499e92ded::t_b42d9f5df3d9e9 25-26
+AGENTS.md
+  s_c1567499e92ded::t_42c316dd741a4f 42-49
+apps/primary-backend/src/deps.ts
+  s_c1567499e92ded::t_ba07cb1ad27602 1-33
+apps/primary-backend/test/routes.test.ts
+  s_c1567499e92ded::t_07359514c5cd55 111-112
+  s_c1567499e92ded::t_167120ef4d92c0 1-110,113-231
+packages/utils/src/secretbox.ts
+  s_c1567499e92ded::t_ac2058c7239343 1-38
+apps/primary-backend/package.json
+  s_c1567499e92ded::t_0457cfee3184ca 9-10,28-29
+apps/primary-backend/src/controllers/byokey.controller.ts
+  s_c1567499e92ded::t_ba07cb1ad27602 1-3,5-27,29-31,33-35,37-131
+.github/workflows/ci.yml
+  s_c1567499e92ded::t_42c316dd741a4f 37-64
+apps/primary-backend/src/middleware/require-auth.ts
+  s_c1567499e92ded::t_ba07cb1ad27602 1-38
+apps/primary-backend/.env.example
+  s_c1567499e92ded::t_42c316dd741a4f 7-12
+packages/utils/src/index.ts
+  s_c1567499e92ded::t_ba07cb1ad27602 21-27
+package-lock.json
+  s_c1567499e92ded::t_b1d29c11b6eee2 488
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "555871ab25917dfa962d114c599d24e4249d68aa",
+  "prompts": {},
+  "sessions": {
+    "s_c1567499e92ded": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80999389-d674-4e36-b3d1-8915ae474267",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aryan Patel <aryanpatel6215@gmail.com>"
+    }
+  }
+}
