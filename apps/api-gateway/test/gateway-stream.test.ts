@@ -8,6 +8,7 @@ import type { Server } from "http";
 import type { RequestHandler } from "express";
 import OpenAI from "openai";
 import { ApiGateway } from "../src/gateway.ts";
+import type { ReserveResult } from "../src/billing/charge.ts";
 import {
   ScriptedProvider,
   makeRouter,
@@ -26,6 +27,10 @@ interface Charge {
 let server: Server;
 let baseURL: string;
 let charges: Charge[];
+// every reserve/settle call, to check holds are always released
+let holds: { reserved: bigint[]; settled: { hold: bigint; actual: bigint }[] };
+let reserveResult: ReserveResult;
+const HOLD = 100n;
 let trackers: RecordingTracker[];
 let alpha: ScriptedProvider;
 let beta: ScriptedProvider;
@@ -62,8 +67,16 @@ before(async () => {
   const gateway = new ApiGateway({
     router: routerProxy,
     auth: [fakeAuth],
-    charge: async (userId, apiKeyId, costMicros) => {
-      charges.push({ userId, apiKeyId, costMicros });
+    estimateHold: () => HOLD,
+    billing: {
+      reserve: async (_userId, _apiKeyId, hold) => {
+        if (reserveResult === "ok") holds.reserved.push(hold);
+        return reserveResult;
+      },
+      settle: async (userId, apiKeyId, hold, actual) => {
+        holds.settled.push({ hold, actual });
+        if (actual > 0n) charges.push({ userId, apiKeyId, costMicros: actual });
+      },
     },
   });
   server = gateway.app.listen(0);
@@ -75,6 +88,8 @@ after(() => new Promise<void>((r) => server.close(() => r())));
 
 beforeEach(() => {
   charges = [];
+  holds = { reserved: [], settled: [] };
+  reserveResult = "ok";
 });
 
 const client = () => new OpenAI({ baseURL, apiKey: "test-key", maxRetries: 0 });
@@ -296,5 +311,83 @@ describe("max_tokens", () => {
       assert.equal(res.status, 400, `max_tokens=${JSON.stringify(bad)}`);
     }
     assert.equal(alpha.calls.length, 0);
+  });
+});
+
+// ─── Credit holds ────────────────────────────────────────────
+// regression: credits and budget were checked before the call and deducted
+// after it, so parallel requests could all pass the check and overspend
+describe("credit holds", () => {
+  const waitForSettle = async (n: number) => {
+    const deadline = Date.now() + 2000;
+    while (holds.settled.length < n && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+  };
+
+  test("success: hold reserved first, then settled to the real cost", async () => {
+    script([{ deltas: ["ok"] }, { deltas: ["ok"] }]);
+    await client().chat.completions.create(body({ stream: false }) as any);
+    await rawStream();
+    await waitForSettle(2);
+    assert.deepEqual(holds.reserved, [HOLD, HOLD]);
+    assert.deepEqual(holds.settled, [
+      { hold: HOLD, actual: 42n },
+      { hold: HOLD, actual: 42n },
+    ]);
+  });
+
+  test("every failure releases the hold", async () => {
+    script([
+      { error: httpError(400, "bad") }, // non-streamed user error
+      { error: httpError(400, "bad") }, // streamed, before first token
+      { deltas: ["partial"], error: httpError(503) }, // mid-stream
+    ]);
+    await client().chat.completions.create(body({ stream: false }) as any).catch(() => {});
+    await rawStream();
+    await rawStream();
+    await waitForSettle(3);
+    assert.equal(holds.reserved.length, 3);
+    assert.deepEqual(holds.settled.map((s) => s.actual), [0n, 0n, 0n]);
+    assert.equal(charges.length, 0);
+  });
+
+  test("client disconnect releases the hold", async () => {
+    script([{ deltas: ["first"], waitForAbort: true }]);
+    const abort = new AbortController();
+    const res = await fetch(`${baseURL}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-key" },
+      body: JSON.stringify(body()),
+      signal: abort.signal,
+    });
+    await res.body!.getReader().read();
+    abort.abort();
+    await waitForSettle(1);
+    assert.deepEqual(holds.settled, [{ hold: HOLD, actual: 0n }]);
+  });
+
+  for (const [reason, stream] of [
+    ["insufficient_credits", false],
+    ["insufficient_credits", true],
+    ["budget_limit_exceeded", false],
+    ["budget_limit_exceeded", true],
+  ] as const) {
+    test(`reserve fails (${reason}, ${stream ? "streamed" : "non-streamed"}) → 402, model never called`, async () => {
+      script([]);
+      reserveResult = reason;
+      const { res, text } = await rawStream({ stream });
+      assert.equal(res.status, 402);
+      assert.equal(JSON.parse(text).error.code, reason);
+      assert.equal(alpha.calls.length, 0);
+      assert.equal(holds.settled.length, 0);
+    });
+  }
+
+  test("BYOK requests reserve nothing", async () => {
+    script([{ deltas: ["ok"] }]);
+    reserveResult = "insufficient_credits"; // would 402 if BYOK reserved
+    const { res } = await rawStream({ extra: { byok: { alpha: "user-key" } } });
+    assert.equal(res.status, 200);
+    assert.equal(holds.reserved.length, 0);
+    assert.equal(charges.length, 0);
   });
 });

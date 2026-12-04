@@ -58,6 +58,17 @@ export const PROVIDER_ENV_KEYS: Record<string, string> = {
   ...Object.fromEntries(OPENAI_COMPATIBLE_PROVIDERS.map((p) => [p.name, p.envKey])),
 };
 
+// provider name → prefix of its models in the pricing registry
+export const REGISTRY_PREFIXES: Record<string, string> = {
+  google: "google/",
+  ...Object.fromEntries(OPENAI_COMPATIBLE_PROVIDERS.map((p) => [p.name, p.registryPrefix])),
+};
+
+// pricing registry id for a route, e.g. groq's llama → "meta-llama/llama-3.3-70b-instruct"
+export function registrySlugFor(route: ProviderConfig): string {
+  return route.registry_slug ?? `${REGISTRY_PREFIXES[route.provider] ?? ""}${route.provider_model}`;
+}
+
 export class MissingApiKeyError extends Error {
   constructor(providerName: string) {
     super(`No API key configured for provider '${providerName}' (${PROVIDER_ENV_KEYS[providerName] ?? "unknown env var"}).`);
