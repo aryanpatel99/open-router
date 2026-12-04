@@ -39,6 +39,14 @@ enforces it.
 - `import "dotenv/config"` must be the first import of the entry point:
   `@repo/db` reads `DATABASE_URL` when it is imported.
 
+## Primary backend (`apps/primary-backend`)
+- Every route that reads or changes a user's data takes the user from the
+  Clerk session (`requireAuth`), never from the request body or URL.
+- Changing credits is admin-only (`requireAdmin`, `ADMIN_SECRET`).
+- Provider keys are stored encrypted (`encryptSecret`, AES-256-GCM with
+  `BYOK_ENCRYPTION_KEY`) and are never returned; responses show a masked hint.
+- Tests use the in-memory db and fake auth in `test/routes.test.ts`.
+
 ## Tests
 - Tests use the fakes in `apps/api-gateway/test/helpers.ts` (scripted provider,
   in-memory telemetry). They need no network, API key or database.

@@ -22,8 +22,8 @@ app.get("/health", (_req: any, res: any) => {
   res.json({ status: "ok", service: "primary-backend" });
 });
 
-import { router } from "./routes/index.ts";
-app.use("/api", router);
+import { createRouter } from "./routes/index.ts";
+app.use("/api", createRouter());
 
 app.listen(PORT, () => {
   console.log(`Primary Backend running at http://localhost:${PORT}`);

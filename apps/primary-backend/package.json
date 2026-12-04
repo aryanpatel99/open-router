@@ -6,7 +6,8 @@
     "dev": "tsx src/app.ts",
     "build": "echo \"Nothing to build for primary-backend (run via tsx)\"",
     "start": "tsx src/app.ts",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "tsx --test test/*.test.ts",
+    "check-types": "tsc --noEmit"
   },
   "keywords": [],
   "author": "",
@@ -24,6 +25,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
-    "svix": "^1.90.0"
+    "svix": "^1.90.0",
+    "@repo/utils": "*"
   }
 }

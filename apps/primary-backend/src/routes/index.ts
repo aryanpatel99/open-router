@@ -1,34 +1,42 @@
-// @ts-ignore
 import { Router } from "express";
-import { 
-  userController, 
-  apiKeyController, 
-  byoKeyController,
-  webhookController
+import {
+  createUserController,
+  apiKeyController,
+  createByoKeyController,
+  webhookController,
 } from "../controllers/index.ts";
+import { requireAdmin, requireAuth } from "../middleware/require-auth.ts";
+import { defaultDeps, type BackendDeps } from "../deps.ts";
 
-import { clerkMiddleware } from "@clerk/express";
+export function createRouter(deps: BackendDeps = defaultDeps()) {
+  const router = Router();
+  for (const middleware of deps.middleware) router.use(middleware);
 
-export const router = Router();
+  const auth = requireAuth(deps.getClerkUserId);
+  const admin = requireAdmin(deps.adminSecret);
+  const users = createUserController(deps);
+  const byoKeys = createByoKeyController(deps);
 
-// Initialize Clerk
-router.use(clerkMiddleware({
-  publishableKey: process.env.CLERK_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
-  secretKey: process.env.CLERK_SECRET_KEY
-}));
+  // Signed-in user
+  router.get("/me", auth, users.me);
 
-// User Core
-router.get("/users", userController.getAll);
-router.post("/users", userController.create);
-router.put("/users/:id", userController.update);
+  // Admin only (Authorization: Bearer <ADMIN_SECRET>)
+  router.put("/admin/users/:clerkUserId/credits", admin, users.setCredits);
 
-// Authenticated Entity Endpoints
-router.get("/apikeys", apiKeyController.getAll);
-router.post("/apikeys", apiKeyController.create);
-router.put("/apikeys/:id", apiKeyController.update);
-router.patch("/apikeys/:id/toggle", apiKeyController.toggle);
-router.delete("/apikeys/:id", apiKeyController.delete);
-router.post("/byokeys", byoKeyController.create);
+  // API keys (each handler checks the Clerk session and ownership)
+  router.get("/apikeys", apiKeyController.getAll);
+  router.post("/apikeys", apiKeyController.create);
+  router.put("/apikeys/:id", apiKeyController.update);
+  router.patch("/apikeys/:id/toggle", apiKeyController.toggle);
+  router.delete("/apikeys/:id", apiKeyController.delete);
 
-// Clerk Webhook
-router.post("/webhooks/clerk", webhookController.handleClerkWebhook);
+  // Bring-your-own provider keys, encrypted at rest
+  router.get("/byokeys", auth, byoKeys.list);
+  router.post("/byokeys", auth, byoKeys.create);
+  router.delete("/byokeys/:id", auth, byoKeys.delete);
+
+  // Clerk webhook (verified by svix signature, not by session)
+  router.post("/webhooks/clerk", webhookController.handleClerkWebhook);
+
+  return router;
+}

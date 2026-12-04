@@ -19,3 +19,9 @@ export {
   createLogger,
   type LogLevel,
 } from "./logger.ts";
+export {
+  parseEncryptionKey,
+  encryptSecret,
+  decryptSecret,
+  maskSecret,
+} from "./secretbox.ts";
