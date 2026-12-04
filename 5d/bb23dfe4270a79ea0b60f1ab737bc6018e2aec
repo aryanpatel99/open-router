@@ -1,0 +1,23 @@
+apps/api-gateway/test/provider-strategy.test.ts
+  s_c1567499e92ded::t_e2df8034018533 1-39
+packages/types/src/request.ts
+  s_c1567499e92ded::t_e2df8034018533 2
+apps/api-gateway/src/router/provider-strategy.ts
+  s_c1567499e92ded::t_e2df8034018533 1,3-8,11-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5dbb23dfe4270a79ea0b60f1ab737bc6018e2aec",
+  "prompts": {},
+  "sessions": {
+    "s_c1567499e92ded": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80999389-d674-4e36-b3d1-8915ae474267",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aryan Patel <aryanpatel6215@gmail.com>"
+    }
+  }
+}
