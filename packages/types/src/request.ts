@@ -1,5 +1,5 @@
 // ─── Provider Strategy ───────────────────────────────────────
-export type ProviderStrategy = "cheap" | "latency" | "throughput" | "auto";
+export type ProviderStrategy = "cheap" | "fast" | "latency" | "throughput" | "reliable" | "auto";
 
 // ─── Chat Message ────────────────────────────────────────────
 export interface ChatMessage {
