@@ -1,0 +1,30 @@
+apps/primary-backend/test/routes.test.ts
+  s_c1567499e92ded::t_84641ebb406059 20,27-31,238-305
+  s_c1567499e92ded::t_66d25218ed8d15 306
+apps/primary-backend/src/controllers/index.ts
+  s_c1567499e92ded::t_ab008a7e9e92cc 5
+apps/primary-backend/src/controllers/usage.controller.ts
+  s_c1567499e92ded::t_ab008a7e9e92cc 1-149
+apps/primary-backend/src/routes/index.ts
+  s_c1567499e92ded::t_ab008a7e9e92cc 7,20,24
+apps/primary-backend/package.json
+  s_c1567499e92ded::t_559dc4e95272ea 10
+apps/primary-backend/tsconfig.test.json
+  s_c1567499e92ded::t_6b2eeb044fc794 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b11e4a900eaa079644dd838fabcb37bfcd0a6ad8",
+  "prompts": {},
+  "sessions": {
+    "s_c1567499e92ded": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80999389-d674-4e36-b3d1-8915ae474267",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aryan Patel <aryanpatel6215@gmail.com>"
+    }
+  }
+}
