@@ -1,0 +1,31 @@
+apps/api-gateway/src/billing/hold.ts
+  s_c1567499e92ded::t_2e7bca71531e3f 1-42
+apps/api-gateway/test/hold.test.ts
+  s_c1567499e92ded::t_3d4d0bd9f6a0ff 1-69
+apps/api-gateway/test/gateway-stream.test.ts
+  s_c1567499e92ded::t_3d4d0bd9f6a0ff 316-393
+  s_c1567499e92ded::t_4450c17e5f1639 11,30-33,70-79,91-92
+apps/api-gateway/src/gateway.ts
+  s_c1567499e92ded::t_327aa9191b6077 13-14,25-27,47-48,55-56,111-141,143
+  s_c1567499e92ded::t_cd6c5b313f629b 197-205,207,210,217,241-242,253,288,302,337-338
+apps/api-gateway/src/router/llm-router.ts
+  s_c1567499e92ded::t_327aa9191b6077 61-71
+apps/api-gateway/src/billing/charge.ts
+  s_c1567499e92ded::t_2e7bca71531e3f 3-7,9-20,22-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1f1f1ed593b1a8f2b62ad9c213de4b8cf3bbf5db",
+  "prompts": {},
+  "sessions": {
+    "s_c1567499e92ded": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80999389-d674-4e36-b3d1-8915ae474267",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aryan Patel <aryanpatel6215@gmail.com>"
+    }
+  }
+}
