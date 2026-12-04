@@ -34,3 +34,31 @@ jobs:
       - name: Type-check
         run: npm run check-types
         working-directory: apps/api-gateway
+
+  primary-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+        working-directory: packages/db
+
+      - name: Tests
+        run: npm test
+        working-directory: apps/primary-backend
+
+      - name: Type-check
+        run: npm run check-types
+        working-directory: apps/primary-backend

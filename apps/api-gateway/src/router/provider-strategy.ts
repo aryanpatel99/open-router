@@ -1,24 +1,26 @@
-import type { ModelConfig } from "@repo/types";
+import type { ModelConfig, ProviderConfig } from "@repo/types";
 
-export function getProviderStrategy(modelConfig: ModelConfig, type: string) {
+const totalCost = (p: ProviderConfig) => p.cost.input + p.cost.output;
+
+// Order a model's routes for the requested strategy. Metrics are 0..1 and
+// higher is better (latency 1 = fastest), so those sort descending.
+// Array.sort is stable: ties keep config order.
+export function getProviderStrategy(modelConfig: ModelConfig, type: string): ProviderConfig[] {
   const providers = [...modelConfig.providers];
 
-  if (type === "cheap") {
-    return providers.sort(
-      (a, b) => a.cost.input + a.cost.output - (b.cost.input + b.cost.output),
-    );
-  } else if (type === "fast") {
-    return providers.sort((a, b) => a.metrics.latency - b.metrics.latency);
-  } else if (type === "throughput") {
-    return providers.sort(
-      (a, b) => b.metrics.throughput - a.metrics.throughput,
-    );
-  } else {
-    return providers.sort(
-      (a, b) =>
-        b.metrics.reliability * 0.5 -
-        (b.cost.input + b.cost.output) -
-        (a.metrics.reliability * 0.5 - (a.cost.input + a.cost.output)),
-    );
+  switch (type) {
+    case "cheap":
+      return providers.sort((a, b) => totalCost(a) - totalCost(b));
+    case "fast":
+    case "latency":
+      return providers.sort((a, b) => b.metrics.latency - a.metrics.latency);
+    case "throughput":
+      return providers.sort((a, b) => b.metrics.throughput - a.metrics.throughput);
+    case "reliable":
+      return providers.sort((a, b) => b.metrics.reliability - a.metrics.reliability);
+    default: {
+      const score = (p: ProviderConfig) => p.metrics.reliability * 0.5 - totalCost(p);
+      return providers.sort((a, b) => score(b) - score(a));
+    }
   }
 }

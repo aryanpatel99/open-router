@@ -2,6 +2,7 @@
   "title": "Models & Routing",
   "icon": "Layers",
   "pages": [
+    "supported-models",
     "model-fallbacks",
     "provider-selection",
     "routing-strategies"

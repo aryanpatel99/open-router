@@ -1,71 +1,51 @@
-// @ts-ignore
-import { Request, Response } from "express";
-// @ts-ignore
-import { prisma } from "@repo/db";
+import type { Request, Response } from "express";
 import { toMicros } from "@repo/utils";
+import type { BackendDeps } from "../deps.ts";
 
-export const userController = {
-  // Get all users
-  getAll: async (req: Request, res: Response) => {
-    try {
-      const users = await prisma.user.findMany();
-      res.json(users);
-    } catch (error) {
-      console.error("[getAll Users Error]", error);
-      res.status(500).json({ error: "Internal server error" });
-    }
-  },
+const DEFAULT_CREDITS = 5_000_000n; // $5 in micros, same as the Clerk webhook
 
-  // Create or sync a user
-  create: async (req: Request, res: Response): Promise<void> => {
-    try {
-      const { clerkUserId } = req.body;
-
-      if (!clerkUserId) {
-        res.status(400).json({ error: "clerkUserId is required" });
-        return;
+export function createUserController({ db }: Pick<BackendDeps, "db">) {
+  return {
+    // GET /me — the signed-in user only (created on first call)
+    me: async (_req: Request, res: Response): Promise<void> => {
+      try {
+        const clerkUserId = res.locals.clerkUserId as string;
+        const user = await db.user.upsert({
+          where: { clerkUserId },
+          update: {},
+          create: { clerkUserId, credits: DEFAULT_CREDITS },
+        });
+        res.json({ id: user.id, clerkUserId: user.clerkUserId, username: user.username, credits: user.credits });
+      } catch (error) {
+        console.error("[me Error]", error);
+        res.status(500).json({ error: "Internal server error" });
       }
+    },
 
-      // We use upsert so that if the user already exists, it just returns them
-      const user = await prisma.user.upsert({
-        where: { clerkUserId },
-        update: {},
-        create: { clerkUserId },
-      });
+    // PUT /admin/users/:clerkUserId/credits — admin only; sets credits in USD
+    setCredits: async (req: Request, res: Response): Promise<void> => {
+      try {
+        const clerkUserId = String(req.params.clerkUserId);
+        const { credits } = req.body ?? {};
 
-      res.status(201).json(user);
-    } catch (error) {
-      console.error("[create User Error]", error);
-      res.status(500).json({ error: "Internal server error" });
-    }
-  },
+        if (typeof credits !== "number" || !Number.isFinite(credits) || credits < 0) {
+          res.status(400).json({ error: "credits must be a non-negative number of USD" });
+          return;
+        }
 
-  // Update user data (e.g., credits)
-  update: async (req: Request, res: Response): Promise<void> => {
-    try {
-      const { id } = req.params;
-      const { credits } = req.body;
-
-      const clerkUserId = Array.isArray(id) ? id[0] : id;
-
-      if (credits === undefined) {
-        res.status(400).json({ error: "Nothing to update. Provide credits." });
-        return;
+        const user = await db.user.update({
+          where: { clerkUserId },
+          data: { credits: toMicros(credits) },
+        });
+        res.json({ id: user.id, clerkUserId: user.clerkUserId, credits: user.credits });
+      } catch (error: any) {
+        if (error?.code === "P2025") {
+          res.status(404).json({ error: "User not found" });
+          return;
+        }
+        console.error("[setCredits Error]", error);
+        res.status(500).json({ error: "Internal server error" });
       }
-
-      const updatedUser = await prisma.user.update({
-        where: { clerkUserId },
-        data: { credits: toMicros(credits) },
-      });
-
-      res.json(updatedUser);
-    } catch (error: any) {
-      console.error("[update User Error]", error);
-      if (error.code === 'P2025') {
-        res.status(404).json({ error: "User not found" });
-        return;
-      }
-      res.status(500).json({ error: "Internal server error" });
-    }
-  },
-};
+    },
+  };
+}

@@ -18,6 +18,10 @@ returned by the gateway.
       type: 'Bad Request',
       description: 'The input payload is malformed or missing required parameters.',
     },
+    '402': {
+      type: 'Payment Required',
+      description: 'Not enough credits, or the API key budget would be exceeded, for this request. The gateway reserves the worst-case cost up front; set max_tokens to lower it. Codes: insufficient_credits, budget_limit_exceeded.',
+    },
     '401': {
       type: 'Unauthorized',
       description: 'The Bearer token provided is invalid or has been revoked.',
@@ -26,18 +30,19 @@ returned by the gateway.
       type: 'Not Found',
       description: 'The specified model identifier does not exist in the environment.',
     },
+    '413': {
+      type: 'Too Large',
+      description: 'The request body is over 10 MB, or the provider rejected the prompt as too long. Code: request_too_large.',
+    },
     '429': {
       type: 'Rate Limit',
-      description: 'The client has exceeded its [Global Rate Limit](/docs/routing-strategies).',
+      description: "The API key has hit its requests-per-minute or tokens-per-minute limit. See the Retry-After header.",
     },
     '500': {
       type: 'Internal Error',
-      description: 'An unexpected failure occurred within the gateway orchestrator.',
+      description: 'Every provider in the [fallback chain](/docs/model-fallbacks) failed, or an unexpected gateway error occurred.',
     },
-    '503': {
-      type: 'Exhausted',
-      description: 'Every provider in the [fallback chain](/docs/model-fallbacks) has failed.',
-    },
+
   }}
 />
 

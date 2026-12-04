@@ -1,5 +1,5 @@
 import { GoogleGenAI, type GenerateContentResponse } from "@google/genai";
-import { costCalculation } from "@repo/utils";
+import { costCalculation, pricedSlug } from "@repo/utils";
 import type { ChatMessage } from "@repo/types";
 
 // ─── Structured response all providers must return ────────────
@@ -13,11 +13,16 @@ export interface ProviderResponse {
   costMicros: bigint;
   finishReason: string;
   modelVersion: string;
+  // set by the router: the call ran on the user's own provider key
+  userKey?: boolean;
 }
 
 export interface ProviderOptions {
   temperature?: number;
+  maxTokens?: number;
   signal?: AbortSignal;
+  // pricing registry slug for this route, e.g. "meta-llama/llama-3.3-70b-instruct"
+  registrySlug?: string;
 }
 
 // called with each text delta while a response streams
@@ -86,6 +91,7 @@ export class GeminiProvider implements AIProvider {
       config: {
         systemInstruction: system,
         temperature: options?.temperature,
+        maxOutputTokens: options?.maxTokens,
         abortSignal: options?.signal,
       },
     };
@@ -93,6 +99,7 @@ export class GeminiProvider implements AIProvider {
 
   private buildResponse(
     modelSlug: string,
+    options: ProviderOptions,
     content: string,
     last: GenerateContentResponse | undefined,
     usageMetadata: GenerateContentResponse["usageMetadata"],
@@ -112,15 +119,19 @@ export class GeminiProvider implements AIProvider {
     const thoughtsTokens = usage.thoughtsTokenCount ?? 0;
     const cacheReadTokens = usage.cachedContentTokenCount ?? 0;
 
+    // Google sometimes serves a newer model than asked for (3.5-flash →
+    // 3.6-flash); bill what was actually served when it is priced
+    const served = last?.modelVersion;
+    const requestedSlug = options.registrySlug ?? `google/${modelSlug}`;
+    const billedSlug = pricedSlug([served && served !== modelSlug ? `google/${served}` : undefined, requestedSlug]);
     const costMicros = costCalculation(
-      modelSlug,
+      billedSlug ?? requestedSlug,
       {
         promptTokenCount: promptTokens,
         candidatesTokenCount: completionTokens,
         thoughtsTokenCount: thoughtsTokens,
         cacheReadTokenCount: cacheReadTokens,
       },
-      "google/",
     );
 
     return {
@@ -149,6 +160,7 @@ export class GeminiProvider implements AIProvider {
 
     return this.buildResponse(
       modelSlug,
+      options,
       response.text ?? "",
       response,
       response.usageMetadata,
@@ -187,6 +199,6 @@ export class GeminiProvider implements AIProvider {
       }
     }
 
-    return this.buildResponse(modelSlug, content, last, usageMetadata, finishReason);
+    return this.buildResponse(modelSlug, options, content, last, usageMetadata, finishReason);
   }
 }

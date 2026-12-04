@@ -18,6 +18,7 @@ export interface CostConfig {
 export interface ProviderConfig {
   provider: string;        // e.g. "openai", "azure"
   provider_model: string;  // exact provider model name
+  registry_slug?: string;  // pricing registry id when it differs from <prefix><provider_model>
 
   cost: CostConfig;
   metrics: MetricsConfig;

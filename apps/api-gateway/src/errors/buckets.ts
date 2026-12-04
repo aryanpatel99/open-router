@@ -8,6 +8,9 @@ export enum DecisionBucket {
 
 export const FIX_USER_ERRORS = new Set([
   "BadRequestError",
+  // the request is too big for the provider
+  "ContentTooLargeError",
+  "PayloadTooLargeError",
   "ValidationError",
   "ValueError",
   "SyntaxError",
@@ -43,7 +46,10 @@ export const RETRY_ERRORS = new Set([
   "SocketError",
   "RequestTimeoutError",
   "TimeoutError",
-  "GatewayTimeoutError"
+  "GatewayTimeoutError",
+  // openai SDK network failures (no HTTP status)
+  "APIConnectionError",
+  "APIConnectionTimeoutError"
 ]);
 
 export const FALLBACK_ERRORS = new Set([
@@ -54,7 +60,11 @@ export const FALLBACK_ERRORS = new Set([
   "ModelOverloadedError",
   "ModelUnavailableError",
   "InvalidProviderResponseError",
-  "EmptyCompletionError"
+  "EmptyCompletionError",
+  // no platform key configured for this provider: try the next one
+  "MissingApiKeyError",
+  // our account at that provider is out of credit: try the next provider
+  "PaymentRequiredError"
 ]);
 
 export const STREAM_ERRORS = new Set([

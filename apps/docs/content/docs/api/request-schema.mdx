@@ -32,9 +32,9 @@ Each parameter maps directly to the underlying provider execution.
       type: 'number',
       description: 'Controls sampling variety between 0 and 2.',
     },
-    tools: {
-      type: 'array',
-      description: 'Definitions for assistant tool calling capabilities.',
+    max_tokens: {
+      type: 'integer',
+      description: 'Maximum tokens to generate (max_completion_tokens is also accepted). Also sets the credit hold, so lower values let low balances through.',
     },
   }}
 />
@@ -51,3 +51,8 @@ Ensure the content field is populated according to the role type.
 }
 ```
 
+
+## Not supported yet
+
+Messages must have string `content`. Tool calling (`tools`), images and
+other multimodal content, `top_p`, `stop` and `n` are currently ignored.

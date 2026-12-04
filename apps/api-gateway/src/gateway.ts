@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import express, {
   type Express,
+  type NextFunction,
   type Request,
   type RequestHandler,
   type Response,
@@ -9,10 +10,13 @@ import type { Server } from "http";
 import { llmRouter, type LLMRouter } from "./router/llm-router.ts";
 import type { ProviderResponse } from "./providers/gemini-provider.ts";
 import { apiKeyGate } from "./middleware/apiKeyGate.ts";
-import { keyRateLimit } from "./middleware/keyRateLimit.ts";
-import { chargeUsage } from "./billing/charge.ts";
+import { keyRateLimiter } from "./middleware/keyRateLimit.ts";
+import { prismaBilling, type Billing } from "./billing/charge.ts";
+import { estimateHoldMicros } from "./billing/hold.ts";
+import { loadSavedUserKeys } from "./router/user-keys.ts";
 import type { NormalizedChatRequest } from "@repo/types";
 import { classifyErrorUniversal, DecisionBucket } from "./errors/index.ts";
+import { parseByok } from "./router/byok.ts";
 
 // Defaults are the real implementations; tests inject fakes so the
 // HTTP layer runs without a database or a real provider.
@@ -20,29 +24,56 @@ export interface GatewayDeps {
   router?: Pick<LLMRouter, "callLlm">;
   // auth + rate limit middleware; must set req.user / req.apiKey
   auth?: RequestHandler[];
-  charge?: (userId: number, apiKeyId: number, costMicros: bigint) => Promise<void>;
+  billing?: Billing;
+  // counts a finished call's tokens toward the key's TPM limit
+  recordTokens?: (apiKeyId: number, tokens: number) => void;
+  // the user's saved provider keys, decrypted ({} when none)
+  loadUserKeys?: (userId: number) => Promise<Record<string, string>>;
+  // worst-case cost reserved before the call
+  estimateHold?: (normalized: NormalizedChatRequest) => bigint;
 }
+
+// OpenAI clients send max_tokens (legacy) or max_completion_tokens
+function parseMaxTokens(data: any): number | undefined {
+  const raw = data?.max_completion_tokens ?? data?.max_tokens;
+  if (raw === undefined || raw === null) return undefined;
+  if (!Number.isInteger(raw) || raw < 1) {
+    const err = new Error("max_tokens must be a positive integer");
+    err.name = "ValidationError";
+    throw err;
+  }
+  return raw;
+}
+
+const BODY_LIMIT = "10mb";
 
 export class ApiGateway {
   readonly app: Express;
   private port: number;
   private router: Pick<LLMRouter, "callLlm">;
   private auth: RequestHandler[];
-  private charge: NonNullable<GatewayDeps["charge"]>;
+  private billing: Billing;
+  private estimateHold: NonNullable<GatewayDeps["estimateHold"]>;
+  private loadUserKeys: NonNullable<GatewayDeps["loadUserKeys"]>;
+  private recordTokens: NonNullable<GatewayDeps["recordTokens"]>;
 
   constructor(deps: GatewayDeps = {}) {
     this.app = express();
     this.port = Number(process.env.PORT) || 3001;
     this.router = deps.router ?? llmRouter;
-    this.auth = deps.auth ?? [apiKeyGate, keyRateLimit];
-    this.charge = deps.charge ?? chargeUsage;
+    this.auth = deps.auth ?? [apiKeyGate, keyRateLimiter.middleware];
+    this.recordTokens = deps.recordTokens ?? ((keyId, tokens) => keyRateLimiter.recordTokens(keyId, tokens));
+    this.billing = deps.billing ?? prismaBilling;
+    this.estimateHold = deps.estimateHold ?? ((n) => estimateHoldMicros(n));
+    this.loadUserKeys = deps.loadUserKeys ?? loadSavedUserKeys;
 
     this.middleware();
     this.routes();
   }
 
   private middleware(): void {
-    this.app.use(express.json());
+    // long prompts are normal for an LLM API; express's default is 100kb
+    this.app.use(express.json({ limit: BODY_LIMIT }));
   }
 
   private routes(): void {
@@ -59,6 +90,29 @@ export class ApiGateway {
     this.app.post("/v1/chat/completions", ...this.auth, this.handleChatCompletions);
 
     this.app.post("/chat/completions", ...this.auth, this.handleChatCompletions);
+
+    // body-parser errors (too large, malformed JSON) → OpenAI-style JSON, not HTML
+    this.app.use((error: any, _req: Request, res: Response, next: NextFunction) => {
+      if (res.headersSent) return next(error);
+      if (error?.type === "entity.too.large") {
+        res.status(413).json({
+          error: {
+            message: `Request body is larger than ${BODY_LIMIT}`,
+            type: "invalid_request_error",
+            code: "request_too_large",
+          },
+        });
+        return;
+      }
+      if (error?.type === "entity.parse.failed") {
+        res.status(400).json({
+          error: { message: "Request body is not valid JSON", type: "invalid_request_error", code: "invalid_json" },
+        });
+        return;
+      }
+      console.error("[Unhandled Error]", error);
+      res.status(500).json({ error: "Failed to process request" });
+    });
   }
 
   private normalizeRequest(data: any): NormalizedChatRequest {
@@ -70,14 +124,13 @@ export class ApiGateway {
       model_slug: model_slugs,
       messages: data.messages || [],
       temperature: data.temperature ?? 0.7,
+      max_tokens: parseMaxTokens(data),
       retry: typeof data.extra?.retry === "number" ? data.extra.retry : undefined,
       provider: data.extra?.provider ?? "cheap",
       streaming: data.stream ?? false,
       preset: data.extra?.preset ?? false,
       message_transform: data.extra?.message_transform ?? false,
-      byok: typeof data.extra?.byok === "string" && data.extra.byok.trim()
-        ? data.extra.byok.trim()
-        : undefined,
+      byok: parseByok(data.extra?.byok),
     };
   }
 
@@ -91,11 +144,39 @@ export class ApiGateway {
     };
   }
 
-  // BYOK calls are billed by the provider directly
-  private async bill(req: Request, normalized: NormalizedChatRequest, response: ProviderResponse) {
-    if (normalized.byok || !req.user || !req.apiKey) return;
+  // Reserve the worst-case cost before calling the model. Returns the hold
+  // (0n when nothing is billed), or null after sending a 402.
+  private async reserve(req: Request, res: Response, normalized: NormalizedChatRequest): Promise<bigint | null> {
+    // BYOK calls are billed by the provider directly
+    if (normalized.byok || !req.user || !req.apiKey) return 0n;
+
+    const hold = this.estimateHold(normalized);
+    const result = await this.billing.reserve(req.user.id, req.apiKey.id, hold);
+    if (result === "ok") return hold;
+
+    res.status(402).json({
+      error:
+        result === "budget_limit_exceeded"
+          ? {
+              message: "API key budget limit would be exceeded by this request. Lower max_tokens or raise the budget.",
+              type: "insufficient_quota",
+              code: "budget_limit_exceeded",
+            }
+          : {
+              message: "Insufficient credits for this request. Lower max_tokens or add credits.",
+              type: "insufficient_quota",
+              code: "insufficient_credits",
+            },
+    });
+    return null;
+  }
+
+  // Swap the hold for the real cost (0n on failure releases it)
+  private async settle(req: Request, hold: bigint, actual: bigint) {
+    if (hold === 0n && actual === 0n) return;
+    if (!req.user || !req.apiKey) return;
     try {
-      await this.charge(req.user.id, req.apiKey.id, response.costMicros);
+      await this.billing.settle(req.user.id, req.apiKey.id, hold, actual);
     } catch (billingError) {
       // the user already got a response — log and don't fail the request
       console.error("[Billing Error]", billingError);
@@ -115,9 +196,23 @@ export class ApiGateway {
       return;
     }
 
+    const { errorName, bucket } = classifyErrorUniversal(error);
+
+    // the provider says the prompt is too large for it
+    if (errorName === "ContentTooLargeError" || errorName === "PayloadTooLargeError") {
+      res.status(413).json({
+        error: {
+          message: error?.message || "Request is too large for the provider",
+          type: "invalid_request_error",
+          code: "request_too_large",
+        },
+      });
+      return;
+    }
+
     // the request itself was bad (e.g. invalid BYOK key, malformed input):
     // tell the caller instead of hiding it behind a 500
-    if (classifyErrorUniversal(error).bucket === DecisionBucket.FIX_USER) {
+    if (bucket === DecisionBucket.FIX_USER) {
       res.status(400).json({
         error: {
           message: error?.message || "Invalid request",
@@ -135,7 +230,12 @@ export class ApiGateway {
     req: Request,
     res: Response,
   ): Promise<any> => {
-    const normalized = this.normalizeRequest(req.body);
+    let normalized: NormalizedChatRequest;
+    try {
+      normalized = this.normalizeRequest(req.body);
+    } catch (error) {
+      return this.sendError(res, error);
+    }
 
     console.log("[Chat Completions]", {
       apiKeyId: req.apiKey?.id,
@@ -144,17 +244,39 @@ export class ApiGateway {
       stream: normalized.streaming,
     });
 
-    if (normalized.streaming) {
-      return this.handleStream(req, res, normalized);
+    // saved provider keys apply unless the request brings its own (extra.byok)
+    if (!normalized.byok && req.user) {
+      try {
+        const keys = await this.loadUserKeys(req.user.id);
+        if (Object.keys(keys).length) normalized.user_keys = keys;
+      } catch (error) {
+        // fall back to platform keys rather than failing the request
+        console.error("[BYOK] could not load saved keys", error);
+      }
     }
 
+    let hold: bigint | null;
+    try {
+      hold = await this.reserve(req, res, normalized);
+    } catch (error) {
+      console.error("[Billing Reserve Error]", error);
+      return this.sendError(res, error);
+    }
+    if (hold === null) return; // 402 already sent
+
+    if (normalized.streaming) {
+      return this.handleStream(req, res, normalized, hold);
+    }
+
+    let actual = 0n;
     try {
       const response = await this.router.callLlm(normalized, {
         userId: req.user?.id,
         apiKeyId: req.apiKey?.id,
       });
 
-      await this.bill(req, normalized, response);
+      actual = normalized.byok || response.userKey ? 0n : response.costMicros;
+      if (req.apiKey) this.recordTokens(req.apiKey.id, response.totalTokens);
 
       res.json({
         id: `chatcmpl-${crypto.randomUUID()}`,
@@ -178,6 +300,8 @@ export class ApiGateway {
     } catch (error: any) {
       console.error("[Chat Completions Error]", error);
       this.sendError(res, error);
+    } finally {
+      await this.settle(req, hold, actual);
     }
   };
 
@@ -188,6 +312,7 @@ export class ApiGateway {
     req: Request,
     res: Response,
     normalized: NormalizedChatRequest,
+    hold: bigint,
   ): Promise<void> => {
     const id = `chatcmpl-${crypto.randomUUID()}`;
     const created = Math.floor(Date.now() / 1000);
@@ -222,6 +347,7 @@ export class ApiGateway {
       if (!res.writableFinished) abort.abort();
     });
 
+    let actual = 0n;
     try {
       const response = await this.router.callLlm(
         normalized,
@@ -235,7 +361,8 @@ export class ApiGateway {
         },
       );
 
-      await this.bill(req, normalized, response);
+      actual = normalized.byok || response.userKey ? 0n : response.costMicros;
+      if (req.apiKey) this.recordTokens(req.apiKey.id, response.totalTokens);
       if (abort.signal.aborted) return;
 
       startStream(); // model returned no text at all
@@ -270,6 +397,8 @@ export class ApiGateway {
       });
       res.write("data: [DONE]\n\n");
       res.end();
+    } finally {
+      await this.settle(req, hold, actual);
     }
   };
 

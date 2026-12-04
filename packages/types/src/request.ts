@@ -1,5 +1,5 @@
 // ─── Provider Strategy ───────────────────────────────────────
-export type ProviderStrategy = "cheap" | "latency" | "throughput" | "auto";
+export type ProviderStrategy = "cheap" | "fast" | "latency" | "throughput" | "reliable" | "auto";
 
 // ─── Chat Message ────────────────────────────────────────────
 export interface ChatMessage {
@@ -13,6 +13,8 @@ export interface NormalizedChatRequest {
   messages: ChatMessage[];
 
   temperature: number;
+  // cap on generated tokens; undefined → provider default
+  max_tokens?: number;
   // number of retries per provider; undefined → gateway default
   retry?: number;
 
@@ -22,5 +24,9 @@ export interface NormalizedChatRequest {
   preset: boolean;
   message_transform: boolean;
 
-  byok?: string;
+  // provider name → user's own key for that provider
+  byok?: Record<string, string>;
+  // the user's saved provider keys (decrypted); used where present, platform
+  // keys elsewhere. Unlike `byok`, this never blocks other providers.
+  user_keys?: Record<string, string>;
 }

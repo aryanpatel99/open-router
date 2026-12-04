@@ -3,14 +3,13 @@ title: Provider Selection
 description: Direct control over the underlying request destination.
 ---
 
-Orbyt defaults to a balanced routing strategy that prioritizes 
-latency and reliability. You can explicitly override this behavior 
-using the `extra.provider` extension.
+When a model is available from several providers, Orbyt tries them in
+an order set by a routing strategy. The default is `cheap`. Choose
+another with the `extra.provider` extension.
 
 ## Custom Overrides
 
-Specify a routing strategy or a specific provider identifier 
-within the request to control the execution destination.
+Specify a routing strategy within the request.
 
 ```javascript
 const response = await openai.chat.completions.create({
@@ -27,8 +26,15 @@ const response = await openai.chat.completions.create({
 The engine supports several abstracted routing strategies to 
 simplify complex orchestration.
 
-- Default strategy maintains a balanced state between latency and system reliability.
-- Cheap strategy prioritizes the provider with the lowest current token cost.
-- Reliable strategy selects providers with the highest recent success rates.
+| `extra.provider` | Order of providers tried |
+|---|---|
+| `cheap` (default) | Lowest token price first |
+| `fast` / `latency` | Fastest first |
+| `throughput` | Highest throughput first |
+| `reliable` | Most reliable first |
+| anything else | Balance of reliability and price |
+
+Speed, throughput and reliability are configured scores per provider,
+not live measurements yet.
 
 

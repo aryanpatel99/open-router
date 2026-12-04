@@ -11,6 +11,7 @@ export {
 
 export {
   costCalculation,
+  pricedSlug,
   type UsageMetadata,
 } from "./cost-calculator.ts";
 
@@ -19,3 +20,9 @@ export {
   createLogger,
   type LogLevel,
 } from "./logger.ts";
+export {
+  parseEncryptionKey,
+  encryptSecret,
+  decryptSecret,
+  maskSecret,
+} from "./secretbox.ts";

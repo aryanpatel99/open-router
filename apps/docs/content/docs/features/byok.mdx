@@ -3,75 +3,56 @@ title: BYOK — Bring Your Own Key
 description: Route requests using your own provider API keys through Orbyt.
 ---
 
-BYOK lets you pass your own provider API key directly in a request. 
-Orbyt routes the request through its gateway — handling fallbacks, 
-retries, and streaming normalization — while billing goes straight 
-to your provider account.
+BYOK lets you use your own provider API keys. Orbyt still handles
+routing, fallbacks, retries and streaming, but calls made with your key
+are billed by the provider, not charged to your Orbyt credits.
 
-## How it works
+There are two ways to use it.
 
-Pass your provider key via the `extra.byok` field. The gateway will 
-use your key for the upstream provider call instead of a pooled key.
+## Saved keys (dashboard)
+
+Add a key on the **BYOK** page of the dashboard. Keys are encrypted at
+rest and never shown again. From then on, every request that reaches
+that provider uses your key automatically and is not charged. Providers
+you have no key for keep using Orbyt's keys and are charged as usual, so
+fallback still works.
+
+## Per-request keys (`extra.byok`)
+
+Pass keys for a single request, as an object keyed by provider:
 
 ```javascript
-import OpenAI from "openai";
-
-const openai = new OpenAI({
-  baseURL: "https://your-orbyt-instance.com/v1",
-  apiKey: "sk-or-v1-your-orbyt-key",
+const response = await openai.chat.completions.create({
+  model: "openai/gpt-oss-120b",
+  messages: [{ role: "user", content: "Hello!" }],
+  // @ts-expect-error Orbyt extension
+  extra: {
+    fallback_models: ["qwen/qwen3.8-27b"],
+    byok: { groq: "gsk_...", openrouter: "sk-or-..." },
+  },
 });
-
-async function main() {
-  try {
-    const response = await openai.chat.completions.create({
-      model: "google/gemini-3.1-pro", // Primary Model
-      messages: [
-        { role: "system", content: "You are a helpful assistant." },
-        { role: "user", content: "What is the capital of germany?" },
-      ],
-      temperature: 0.7,
-      stream: false,
-
-      // --- ORBYT CUSTOM EXTENSIONS ---
-      // @ts-expect-error Orbyt custom properties
-      extra: {
-        fallback_models: [
-          "anthropic/claude-3-haiku",
-          "google/gemini-3-flash-preview",
-        ],
-        provider: "cheap",
-        retry: 3,
-        byok: "YOUR_PROVIDER_API_KEY",
-      },
-    });
-
-    console.log(response.choices[0].message.content);
-  } catch (error) {
-    console.error("Error:", error);
-  }
-}
-
-main();
 ```
 
-## Key behavior
+A request with `extra.byok` is strict:
 
-- **Routing still applies** — fallback chains, retry policies, and 
-  strategy selection all work as normal.
-- **Your key, your quota** — rate limits and billing are tied to 
-  the provider key you supply, not the Orbyt key pool.
-- **No key storage** — BYOK keys are used for the single request 
-  and never persisted by the gateway.
+- Each key is sent **only** to the provider it is listed under.
+- Only providers you passed a key for are tried. Orbyt's own keys are
+  never used, so the request is never charged.
+- If none of the requested models route to those providers, the
+  request fails with `400`.
 
-## Supported providers
+A plain string (`byok: "AIza..."`) is still accepted and treated as a
+Google (Gemini) key.
 
-Any provider integrated with the gateway supports BYOK. Pass the 
-matching provider key for the model you're targeting:
+## Providers
 
-| Provider | Model prefix | Key format |
-|----------|-------------|------------|
-| Google | `google/*` | `AIza...` |
-| Anthropic | `anthropic/*` | `sk-ant-...` |
-| OpenAI | `openai/*` | `sk-...` |
-| Mistral | `mistral/*` | API key |
-| DeepSeek | `deepseek/*` | API key |
+| Provider name | Key format |
+|---|---|
+| `google` | `AIza...` |
+| `openai` | `sk-...` |
+| `groq` | `gsk_...` |
+| `mistral` | API key |
+| `xai` | `xai-...` |
+| `together` | API key |
+| `deepseek` | `sk-...` |
+| `openrouter` | `sk-or-...` |

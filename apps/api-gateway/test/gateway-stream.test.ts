@@ -8,6 +8,7 @@ import type { Server } from "http";
 import type { RequestHandler } from "express";
 import OpenAI from "openai";
 import { ApiGateway } from "../src/gateway.ts";
+import type { ReserveResult } from "../src/billing/charge.ts";
 import {
   ScriptedProvider,
   makeRouter,
@@ -26,6 +27,12 @@ interface Charge {
 let server: Server;
 let baseURL: string;
 let charges: Charge[];
+// every reserve/settle call, to check holds are always released
+let holds: { reserved: bigint[]; settled: { hold: bigint; actual: bigint }[] };
+let reserveResult: ReserveResult;
+const HOLD = 100n;
+let savedKeys: Record<string, string> | Error;
+let recorded: { apiKeyId: number; tokens: number }[];
 let trackers: RecordingTracker[];
 let alpha: ScriptedProvider;
 let beta: ScriptedProvider;
@@ -62,8 +69,21 @@ before(async () => {
   const gateway = new ApiGateway({
     router: routerProxy,
     auth: [fakeAuth],
-    charge: async (userId, apiKeyId, costMicros) => {
-      charges.push({ userId, apiKeyId, costMicros });
+    estimateHold: () => HOLD,
+    recordTokens: (apiKeyId, tokens) => recorded.push({ apiKeyId, tokens }),
+    loadUserKeys: async () => {
+      if (savedKeys instanceof Error) throw savedKeys;
+      return savedKeys;
+    },
+    billing: {
+      reserve: async (_userId, _apiKeyId, hold) => {
+        if (reserveResult === "ok") holds.reserved.push(hold);
+        return reserveResult;
+      },
+      settle: async (userId, apiKeyId, hold, actual) => {
+        holds.settled.push({ hold, actual });
+        if (actual > 0n) charges.push({ userId, apiKeyId, costMicros: actual });
+      },
     },
   });
   server = gateway.app.listen(0);
@@ -75,6 +95,10 @@ after(() => new Promise<void>((r) => server.close(() => r())));
 
 beforeEach(() => {
   charges = [];
+  holds = { reserved: [], settled: [] };
+  reserveResult = "ok";
+  savedKeys = {};
+  recorded = [];
 });
 
 const client = () => new OpenAI({ baseURL, apiKey: "test-key", maxRetries: 0 });
@@ -256,8 +280,8 @@ describe("billing", () => {
 
   test("BYOK calls are never charged", async () => {
     script([{ deltas: ["ok"] }, { deltas: ["ok"] }]);
-    await rawStream({ extra: { byok: "user-key" } });
-    await client().chat.completions.create(body({ stream: false, extra: { byok: "user-key" } }) as any);
+    await rawStream({ extra: { byok: { alpha: "user-key" } } });
+    await client().chat.completions.create(body({ stream: false, extra: { byok: { alpha: "user-key" } } }) as any);
     assert.equal(charges.length, 0);
     assert.equal(alpha.calls[0]!.apiKey, "user-key");
   });
@@ -272,5 +296,198 @@ describe("billing", () => {
 
     await assert.rejects(client().chat.completions.create(body({ stream: false }) as any), { status: 400 });
     assert.equal(charges.length, 0);
+  });
+});
+
+// ─── max_tokens ──────────────────────────────────────────────
+// regression: max_tokens was dropped, so providers reserved their full output
+// limit (OpenRouter then refused low-balance requests with 402)
+describe("max_tokens", () => {
+  test("max_tokens and max_completion_tokens reach the provider", async () => {
+    script([{ deltas: ["ok"] }, { deltas: ["ok"] }, { deltas: ["ok"] }]);
+    await rawStream({ max_tokens: 50 });
+    await client().chat.completions.create(body({ stream: false, max_completion_tokens: 60 }) as any);
+    await client().chat.completions.create(body({ stream: false }) as any);
+    assert.equal(alpha.calls[0]!.options.maxTokens, 50);
+    assert.equal(alpha.calls[1]!.options.maxTokens, 60);
+    assert.equal(alpha.calls[2]!.options.maxTokens, undefined);
+  });
+
+  test("invalid max_tokens → 400, provider never called", async () => {
+    script([]);
+    for (const bad of [0, -5, 1.5, "100"]) {
+      const { res } = await rawStream({ max_tokens: bad });
+      assert.equal(res.status, 400, `max_tokens=${JSON.stringify(bad)}`);
+    }
+    assert.equal(alpha.calls.length, 0);
+  });
+});
+
+// ─── Credit holds ────────────────────────────────────────────
+// regression: credits and budget were checked before the call and deducted
+// after it, so parallel requests could all pass the check and overspend
+describe("credit holds", () => {
+  const waitForSettle = async (n: number) => {
+    const deadline = Date.now() + 2000;
+    while (holds.settled.length < n && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+  };
+
+  test("success: hold reserved first, then settled to the real cost", async () => {
+    script([{ deltas: ["ok"] }, { deltas: ["ok"] }]);
+    await client().chat.completions.create(body({ stream: false }) as any);
+    await rawStream();
+    await waitForSettle(2);
+    assert.deepEqual(holds.reserved, [HOLD, HOLD]);
+    assert.deepEqual(holds.settled, [
+      { hold: HOLD, actual: 42n },
+      { hold: HOLD, actual: 42n },
+    ]);
+  });
+
+  test("every failure releases the hold", async () => {
+    script([
+      { error: httpError(400, "bad") }, // non-streamed user error
+      { error: httpError(400, "bad") }, // streamed, before first token
+      { deltas: ["partial"], error: httpError(503) }, // mid-stream
+    ]);
+    await client().chat.completions.create(body({ stream: false }) as any).catch(() => {});
+    await rawStream();
+    await rawStream();
+    await waitForSettle(3);
+    assert.equal(holds.reserved.length, 3);
+    assert.deepEqual(holds.settled.map((s) => s.actual), [0n, 0n, 0n]);
+    assert.equal(charges.length, 0);
+  });
+
+  test("client disconnect releases the hold", async () => {
+    script([{ deltas: ["first"], waitForAbort: true }]);
+    const abort = new AbortController();
+    const res = await fetch(`${baseURL}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-key" },
+      body: JSON.stringify(body()),
+      signal: abort.signal,
+    });
+    await res.body!.getReader().read();
+    abort.abort();
+    await waitForSettle(1);
+    assert.deepEqual(holds.settled, [{ hold: HOLD, actual: 0n }]);
+  });
+
+  for (const [reason, stream] of [
+    ["insufficient_credits", false],
+    ["insufficient_credits", true],
+    ["budget_limit_exceeded", false],
+    ["budget_limit_exceeded", true],
+  ] as const) {
+    test(`reserve fails (${reason}, ${stream ? "streamed" : "non-streamed"}) → 402, model never called`, async () => {
+      script([]);
+      reserveResult = reason;
+      const { res, text } = await rawStream({ stream });
+      assert.equal(res.status, 402);
+      assert.equal(JSON.parse(text).error.code, reason);
+      assert.equal(alpha.calls.length, 0);
+      assert.equal(holds.settled.length, 0);
+    });
+  }
+
+  test("BYOK requests reserve nothing", async () => {
+    script([{ deltas: ["ok"] }]);
+    reserveResult = "insufficient_credits"; // would 402 if BYOK reserved
+    const { res } = await rawStream({ extra: { byok: { alpha: "user-key" } } });
+    assert.equal(res.status, 200);
+    assert.equal(holds.reserved.length, 0);
+    assert.equal(charges.length, 0);
+  });
+});
+
+// ─── Request size and error statuses ─────────────────────────
+// regression: a provider 413 became a 500, a body over express's 100kb
+// default got an HTML 413, and malformed JSON got an HTML 400
+describe("request errors", () => {
+  const post = (raw: string) =>
+    fetch(`${baseURL}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer test-key" },
+      body: raw,
+    });
+
+  test("provider 413 → 413 to the client", async () => {
+    script([{ error: httpError(413, "prompt is too long") }, { error: httpError(413, "prompt is too long") }]);
+    const streamed = await rawStream();
+    assert.equal(streamed.res.status, 413);
+    assert.equal(JSON.parse(streamed.text).error.code, "request_too_large");
+    await assert.rejects(client().chat.completions.create(body({ stream: false }) as any), { status: 413 });
+  });
+
+  test("a 1MB prompt is accepted", async () => {
+    script([{ deltas: ["ok"] }]);
+    const res = await post(JSON.stringify(body({ stream: false, messages: [{ role: "user", content: "x".repeat(1_000_000) }] })));
+    assert.equal(res.status, 200);
+  });
+
+  test("a body over the limit → JSON 413", async () => {
+    script([]);
+    const res = await post(JSON.stringify(body({ messages: [{ role: "user", content: "x".repeat(11 * 1024 * 1024) }] })));
+    assert.equal(res.status, 413);
+    assert.equal((await res.json()).error.code, "request_too_large");
+    assert.equal(alpha.calls.length, 0);
+  });
+
+  test("malformed JSON → JSON 400", async () => {
+    script([]);
+    const res = await post("{ not json");
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error.code, "invalid_json");
+  });
+});
+
+// ─── Saved BYOK keys ─────────────────────────────────────────
+describe("saved provider keys", () => {
+  test("a saved key for the serving provider is used and not charged", async () => {
+    script([{ deltas: ["ok"] }]);
+    savedKeys = { alpha: "saved-alpha-key" };
+    const { res } = await rawStream();
+    assert.equal(res.status, 200);
+    assert.equal(alpha.calls[0]!.apiKey, "saved-alpha-key");
+    assert.equal(charges.length, 0);
+    assert.deepEqual(holds.settled, [{ hold: HOLD, actual: 0n }]);
+  });
+
+  test("providers without a saved key use the platform key and are charged", async () => {
+    script([{ deltas: ["ok"] }]);
+    savedKeys = { beta: "saved-beta-key" };
+    await client().chat.completions.create(body({ stream: false }) as any);
+    assert.equal(alpha.calls[0]!.apiKey, "platform-key-alpha");
+    assert.deepEqual(charges, [{ userId: 7, apiKeyId: 9, costMicros: 42n }]);
+  });
+
+  test("extra.byok wins over saved keys", async () => {
+    script([{ deltas: ["ok"] }]);
+    savedKeys = { alpha: "saved-alpha-key" };
+    await rawStream({ extra: { byok: { alpha: "request-key" } } });
+    assert.equal(alpha.calls[0]!.apiKey, "request-key");
+  });
+
+  test("if saved keys can't be loaded, the request still runs on platform keys", async () => {
+    script([{ deltas: ["ok"] }]);
+    savedKeys = new Error("db down");
+    const { res } = await rawStream();
+    assert.equal(res.status, 200);
+    assert.equal(alpha.calls[0]!.apiKey, "platform-key-alpha");
+    assert.equal(charges.length, 1);
+  });
+});
+
+describe("token rate limit", () => {
+  test("finished calls report their tokens for the key's TPM window", async () => {
+    script([{ deltas: ["ok"] }, { deltas: ["ok"] }, { error: httpError(400) }, { error: httpError(400) }]);
+    await rawStream();
+    await client().chat.completions.create(body({ stream: false }) as any);
+    await rawStream(); // failed call: nothing to record
+    assert.deepEqual(recorded, [
+      { apiKeyId: 9, tokens: 5 },
+      { apiKeyId: 9, tokens: 5 },
+    ]);
   });
 });
